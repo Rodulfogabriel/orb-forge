@@ -14,120 +14,270 @@ select,button{background:#16263a;color:inherit;border:1px solid #30455d;border-r
 select{width:100%;margin-top:5px}input{accent-color:#65defd;cursor:pointer}input[type=range]{width:100%;margin:5px 0 0;height:16px}
 input[type=color]{width:45px;height:26px;border:none;background:transparent}output,footer,p{font-size:13px;font-variant-numeric:tabular-nums}footer,p{color:#9cafc7}p{margin:8px 0}button:hover{border-color:#70dfff}
 @media(max-width:800px){main{display:block;padding:16px}canvas{height:min(90vw,47svh)}section{margin-bottom:16px}aside{padding:18px}footer{gap:10px;text-align:left}}
+body{font-family:Arial,sans-serif}section{position:sticky;top:12px}
+#tools{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;align-items:center;margin:10px auto}
+#tools label{margin:0;gap:4px}#tools button,footer button{font-size:13px;padding:9px}
+[aria-pressed=true]{background:#88e5ff;color:#061223}button:disabled{opacity:.5;cursor:default}
+#message{color:#bcecff;min-height:2.4em;line-height:1.45}#hint{font-size:11px}
+#controls{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}
+#controls label{grid-column:1/-1;margin:0}#controls .swatch{grid-column:auto;display:block;font-size:13px}
+.swatch input{width:100%;height:35px;display:block;padding:0;margin-top:4px}
+#controls select{min-width:0;max-width:100%}aside{padding:19px}
+@media(max-width:800px){section{position:static}canvas{height:min(76vw,42svh)}footer{flex-wrap:wrap;justify-content:center}#info{width:100%}input,select{font-size:16px}#hint{display:none}}
 </style>
 <main><section><header>◇ ORB FORGE <span>CUERPO / 01</span></header>
 <canvas aria-label="Cristal tridimensional. Arrastra para girar."></canvas>
 <footer><span id="info"></span><button id="pause">Pausar giro</button><button id="reset">Restablecer</button></footer>
+<div id="tools">
+<button id="brush" aria-pressed="false">Pintar cara</button>
+<label>Tinta <input type="color" id="ink" value="#ff9966"></label>
+<button id="erase" aria-pressed="false">Borrador</button>
+<button id="undo" disabled>Deshacer</button>
+<button id="clear" disabled>Limpiar</button></div>
+<p id="message" aria-live="polite">Arrastra para girar. Activa Pintar cara y toca una faceta.</p>
 <p id="hint">Arrastra el cristal para explorar sus caras</p></section>
 <aside><h1>Geométrico</h1><div id="controls"></div></aside></main>
 <script id="geometry-engine">
 const GeometryBody=(()=>{
-const meshes={
- tri:[['20',0],['80',1],['320',2]],
- quad:[['6 · cubo',0],['12 · rombos',1]],
- pent:[['12 · dodecaedro',0]],
- hex:[['42 · 30 hexágonos + 12 pentágonos',1],['162 · 150 hexágonos + 12 pentágonos',2]],
- mixed:[['14 · 8 hexágonos + 6 cuadrados',0]]
-};
-const range=(key,label,value,min,max,step,unit='')=>({key,label,value,min,max,step,unit,type:'range'});
-const controls=[
- {key:'shape',label:'Polígono',type:'select',value:'tri',options:[['Triángulos','tri'],['Cuadriláteros','quad'],['Pentágonos','pent'],['Hexágonos · cierre pentagonal','hex'],['Mixto','mixed']]},
- {key:'detail',label:'Caras',type:'select',value:1,dependsOn:'shape',optionsByValue:meshes},
- range('round','Suavizado de aristas',18,0,100,1,'%'),
- range('width','Grosor de aristas',1,0,4,.1,' px'),
- {key:'edge',type:'color',label:'Color de aristas',value:'#60eaff'},
- range('light','Luz de vértices',85,0,150,1,'%'),
- range('alpha','Opacidad de caras',62,0,100,1,'%'),
- ...['X','Y','Z'].map(a=>range(a,'Rotación '+a,({X:12,Y:20,Z:0})[a],-180,180,1,'°')),
- range('speed','Giro automático',9,-45,45,1,'°/s')
-];
-const add=(a,b)=>a.map((x,i)=>x+b[i]),mul=(a,k)=>a.map(x=>x*k),sub=(a,b)=>add(a,mul(b,-1));
-const dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0),len=a=>Math.hypot(...a),unit=a=>mul(a,1/len(a));
-const cross=([a,b,c],[x,y,z])=>[b*z-c*y,c*x-a*z,a*y-b*x];
-// Convex hull for the small regular seeds. Sort each polygon counterclockwise.
-function order(p,f,n){
- const x=unit(sub(p[f[0]],mul(n,dot(n,p[f[0]])))),y=cross(n,x);
- const angle=i=>Math.atan2(dot(p[i],y),dot(p[i],x));
- return f.sort((i,j)=>angle(i)-angle(j));
-}
-function hull(p){
- const faces=new Map();
- for(let i=0;i<p.length;i++)for(let j=i+1;j<p.length;j++)for(let k=j+1;k<p.length;k++){
-  let n=cross(sub(p[j],p[i]),sub(p[k],p[i]));
-  if(len(n)<1e-6)continue;
-  n=unit(n);if(dot(n,p[i])<0)n=mul(n,-1);
-  const ds=p.map(q=>dot(n,sub(q,p[i])));
-  if(ds.some(d=>d>1e-6))continue;
-  const f=ds.flatMap((d,l)=>Math.abs(d)<1e-6?[l]:[]);
-  faces.set(f.join(),order(p,f,n));
+ // Cada malla sale de una regla matemática: el HTML no guarda tablas de vértices.
+ // Presupuesto: 12 floats (48 B) por vértice, 3 vértices por triángulo de abanico, 2 pasadas (caras traseras y delanteras).
+ const MAX_FAN=1000; // tope por malla: <=153 000 B incluyendo RGB de búfer y <=2 000 triángulos por cuadro
+ const meshes={
+  tri:[['20 · icosaedro',20],['60 · geodésico T=3',60],['80 · geodésico T=4',80],['140 · geodésico T=7',140],['180 · geodésico T=9',180],['240 · geodésico T=12',240],['320 · geodésico T=16',320]],
+  quad:[['6 · cubo',6],['12 · rombos',12],['24 · cubo esférico 2×2',24],['54 · cubo esférico 3×3',54],['96 · cubo esférico 4×4',96],['150 · cubo esférico 5×5',150]],
+  pent:[['12 · dodecaedro',12]],
+  hex:[['32 · Balón (20 hex. + 12 pent.)',32],['42 · 30 hexágonos + 12 pentágonos',42],['92 · 80 hexágonos + 12 pentágonos',92],['162 · 150 hexágonos + 12 pentágonos',162]]
+ };
+ const defaultDetail={tri:80,quad:6,pent:12,hex:32};
+ const lattice={20:[1,0],60:[1,1],80:[2,0],140:[2,1],180:[3,0],240:[2,2],320:[4,0]}; // (h,k) de Goldberg-Coxeter, caras = 20·T
+ const hexLattice={42:[2,0],92:[3,0],162:[4,0]};
+ const cubeGrid={24:2,54:3,96:4,150:5};
+ const names={3:'triángulos',4:'cuadriláteros',5:'pentágonos',6:'hexágonos'};
+ const range=(key,label,value,min,max,step,unit='')=>({key,label,value,min,max,step,unit,type:'range'});
+ const controls=[
+  {key:'shape',label:'Polígono',type:'select',value:'tri',options:[['Triángulos','tri'],['Cuadriláteros','quad'],['Pentágonos','pent'],['Hexágonos · cierre pentagonal','hex']]},
+  {key:'detail',label:'Caras',type:'select',value:80,dependsOn:'shape',optionsByValue:meshes},
+  {key:'pattern',label:'Color de caras',type:'select',value:'solid',options:[['Uniforme','solid'],['Degradado','gradient'],['Paleta aleatoria','random'],['Alternado','alternate'],['Por polígono','polygon']]},
+  {key:'base',label:'Color base',type:'color',value:'#287ac7'},
+  {key:'second',label:'Segundo color',type:'color',value:'#bb5aff',patterns:['gradient','random','alternate']},
+  {key:'third',label:'Tercer color',type:'color',value:'#ffad54',patterns:['random']},
+  {key:'pentColor',label:'Pentágonos',type:'color',value:'#10131f',patterns:['polygon']},
+  {key:'hexColor',label:'Hexágonos',type:'color',value:'#f8faff',patterns:['polygon']},
+  {key:'vertexColor',label:'Color de vértices',type:'color',value:'#a7f6ff'},
+  range('round','Suavizado de aristas',18,0,100,1,'%'),
+  range('width','Grosor de aristas',1,0,4,.1,' px'),
+  {key:'edge',type:'color',label:'Color de aristas',value:'#60eaff'},
+  range('light','Luz de vértices',85,0,150,1,'%'),
+  range('alpha','Opacidad de caras',62,0,100,1,'%'),
+  ...['X','Y','Z'].map(a=>range(a,'Rotación '+a,({X:12,Y:20,Z:0})[a],-180,180,1,'°')),
+  range('speed','Giro automático',9,-45,45,1,'°/s')
+ ];
+ const add=(a,b)=>a.map((x,i)=>x+b[i]),mul=(a,k)=>a.map(x=>x*k),sub=(a,b)=>add(a,mul(b,-1));
+ const dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0),len=a=>Math.hypot(...a),unit=a=>mul(a,1/len(a));
+ const cross=([a,b,c],[x,y,z])=>[b*z-c*y,c*x-a*z,a*y-b*x];
+ // Ordena una cara en sentido antihorario visto desde fuera (n = normal exterior).
+ function order(p,f,n){
+  const x=unit(sub(p[f[0]],mul(n,dot(n,p[f[0]])))),y=cross(n,x);
+  const angle=i=>Math.atan2(dot(p[i],y),dot(p[i],x));
+  return f.sort((i,j)=>angle(i)-angle(j));
  }
- return [...faces.values()];
-}
-function mesh(shape,detail){
- let p=[],f=[];
- const phi=(1+Math.sqrt(5))/2;
- for(const a of [-1,1])for(const b of [-1,1]){
-  if(shape==='quad'){for(const c of [-1,1])p.push([a,b,c]);continue}
-  for(const v of shape==='mixed'?[[0,a,2*b],[0,2*a,b]]:[[0,a,b*phi]])
-   for(let i=0;i<3;i++)p.push(v.slice(i).concat(v.slice(0,i)));
+ // Casco convexo por fuerza bruta: solo para semillas de <=14 puntos (cubo, rombos, icosaedro).
+ function hull(p){
+  const faces=new Map();
+  for(let i=0;i<p.length;i++)for(let j=i+1;j<p.length;j++)for(let k=j+1;k<p.length;k++){
+   let n=cross(sub(p[j],p[i]),sub(p[k],p[i]));
+   if(len(n)<1e-6)continue;
+   n=unit(n);if(dot(n,p[i])<0)n=mul(n,-1);
+   const ds=p.map(q=>dot(n,sub(q,p[i])));
+   if(ds.some(d=>d>1e-6))continue;
+   const f=ds.flatMap((d,l)=>Math.abs(d)<1e-6?[l]:[]);
+   faces.set(f.join(),order(p,f,n));
+  }
+  return [...faces.values()];
  }
- if(shape==='quad'&&detail)for(const s of [-2,2])p.push([s,0,0],[0,s,0],[0,0,s]);
- f=hull(p);
- if(shape==='tri'||shape==='hex'||shape==='pent'){
-  p=p.map(unit);
-  for(let l=0;l<detail;l++){
-   const cache=new Map();
-   function mid(i,j){
-    const key=Math.min(i,j)+','+Math.max(i,j);
-    if(!cache.has(key))cache.set(key,p.push(unit(add(p[i],p[j])))-1);
-    return cache.get(key);
+ // Casco incremental para puntos en posición convexa estricta (esfera). Devuelve triángulos orientados hacia fuera.
+ function sphereHull(p){
+  const nrm=([a,b,c])=>cross(sub(p[b],p[a]),sub(p[c],p[a]));
+  const seen=(f,q)=>dot(nrm(f),sub(p[q],p[f[0]]))>1e-9;
+  let i2=2;while(len(cross(sub(p[1],p[0]),sub(p[i2],p[0])))<1e-6)i2++;
+  let i3=3;while(Math.abs(dot(nrm([0,1,i2]),sub(p[i3],p[0])))<1e-6)i3++;
+  const base=[0,1,i2,i3];
+  let faces=[[0,1,i2,i3],[0,1,i3,i2],[0,i2,i3,1],[1,i2,i3,0]].map(([a,b,c,d])=>dot(nrm([a,b,c]),sub(p[d],p[a]))>0?[a,c,b]:[a,b,c]);
+  p.forEach((_,q)=>{
+   if(base.includes(q))return;
+   const vis=faces.filter(f=>seen(f,q)),edges=new Set();
+   for(const [a,b,c] of vis)edges.add(a+'>'+b).add(b+'>'+c).add(c+'>'+a);
+   faces=faces.filter(f=>!vis.includes(f));
+   for(const e of edges){const [a,b]=e.split('>').map(Number);if(!edges.has(b+'>'+a))faces.push([a,b,q])}
+  });
+  return faces;
+ }
+ const icoVerts=()=>{
+  const phi=(1+Math.sqrt(5))/2,p=[];
+  for(const a of [-1,1])for(const b of [-1,1])for(let i=0;i<3;i++)p.push([0,a,b*phi].slice(i).concat([0,a,b*phi].slice(0,i)));
+  return p.map(unit);
+ };
+ // Geodésica de clase I/II/III {5+,1}(h,k): 20·T triángulos y 10·T+2 vértices, T=h²+hk+k².
+ function geodesic(h,k){
+  const ico=icoVerts(),tris=sphereHull(ico),s3=Math.sqrt(3),T=h*h+h*k+k*k;
+  const B=[h+k/2,k*s3/2],C=[B[0]/2-B[1]*s3/2,B[0]*s3/2+B[1]/2],d=B[0]*C[1]-B[1]*C[0];
+  const p=[],ids=new Map(),id=v=>{
+   v=unit(v);const key=v.map(x=>Math.round(x*1e5)).join();
+   if(!ids.has(key))ids.set(key,p.push(v)-1);return ids.get(key);
+  };
+  for(const [ia,ib,ic] of tris)for(let i=-2*T;i<=2*T;i++)for(let j=-2*T;j<=2*T;j++){
+   const x=i+j/2,y=j*s3/2,b=(x*C[1]-y*C[0])/d,c=(B[0]*y-B[1]*x)/d,a=1-b-c;
+   if(a<-1e-9||b<-1e-9||c<-1e-9)continue;
+   id(add(add(mul(ico[ia],a),mul(ico[ib],b)),mul(ico[ic],c)));
+  }
+  return {p,f:sphereHull(p)};
+ }
+ // Dual polar: cada vértice del triángulo-malla pasa a ser una cara plana (12 pentágonos + resto hexágonos).
+ function dual({p,f}){
+  const rings=p.map(()=>[]);
+  const q=f.map(([a,b,c],i)=>{
+   for(const v of [a,b,c])rings[v].push(i);
+   const n=cross(sub(p[b],p[a]),sub(p[c],p[a]));
+   return mul(n,1/dot(n,p[a]));
+  });
+  return {p:q,f:rings.map((ring,i)=>order(q,ring,p[i]))};
+ }
+ // Icosaedro truncado regular (balón clásico): cortes a 1/3 de cada arista.
+ function truncated(){
+  const v=icoVerts(),tris=sphereHull(v),p=[],ids=new Map();
+  const pt=(i,j)=>{const k=i+','+j;if(!ids.has(k))ids.set(k,p.push(mul(add(mul(v[i],2),v[j]),1/3))-1);return ids.get(k)};
+  const f=tris.map(([a,b,c])=>[pt(a,b),pt(b,a),pt(b,c),pt(c,b),pt(c,a),pt(a,c)]);
+  v.forEach((_,i)=>{
+   const near=new Set(tris.flatMap(t=>t.includes(i)?t:[]));near.delete(i);
+   f.push(order(p,[...near].map(j=>pt(i,j)),v[i]));
+  });
+  return {p,f};
+ }
+ // Cubo subdividido n×n por cara, proyectado a esfera con reparto tan() para igualar áreas.
+ function cubeSphere(n){
+  const p=[],f=[],ids=new Map();
+  const id=v=>{v=unit(v);const key=v.map(x=>Math.round(x*1e5)).join();if(!ids.has(key))ids.set(key,p.push(v)-1);return ids.get(key)};
+  const t=i=>Math.tan((2*i/n-1)*Math.PI/4);
+  for(let axis=0;axis<3;axis++)for(const sg of [-1,1]){
+   const N=[0,0,0],U=[0,0,0];N[axis]=sg;U[(axis+1)%3]=1;const V=cross(N,U);
+   const at=(i,j)=>id(add(N,add(mul(U,t(i)),mul(V,t(j)))));
+   for(let i=0;i<n;i++)for(let j=0;j<n;j++)f.push([at(i,j),at(i+1,j),at(i+1,j+1),at(i,j+1)]);
+  }
+  return {p,f};
+ }
+ const newell=(p,face)=>face.reduce((s,i,l)=>add(s,cross(p[i],p[face[(l+1)%face.length]])),[0,0,0]);
+ const centroid=(p,face)=>mul(face.map(i=>p[i]).reduce(add),1/face.length);
+ function mesh(shape,detail){
+  let base;
+  if(shape==='quad'){
+   if(detail===6)base={p:[...Array(8).keys()].map(i=>[i&1?1:-1,i&2?1:-1,i&4?1:-1]),f:null};
+   else if(detail===12){
+    const p=[...Array(8).keys()].map(i=>[i&1?1:-1,i&2?1:-1,i&4?1:-1]);
+    for(const s of [-2,2])p.push([s,0,0],[0,s,0],[0,0,s]);
+    base={p,f:null};
+   }else if(cubeGrid[detail])base=cubeSphere(cubeGrid[detail]);
+  }else if(shape==='tri'&&lattice[detail])base=geodesic(...lattice[detail]);
+  else if(shape==='pent'&&detail===12)base=dual(geodesic(1,0));
+  else if(shape==='hex'&&detail===32)base=truncated();
+  else if(shape==='hex'&&hexLattice[detail])base=dual(geodesic(...hexLattice[detail]));
+  if(!base)throw Error('Malla no válida: '+shape+' '+detail);
+  let {p,f}=base;
+  if(!f)f=hull(p);
+  const radius=Math.max(...p.map(len));p=p.map(v=>mul(v,1/radius));
+  f=f.map(face=>dot(newell(p,face),centroid(p,face))<0?[...face].reverse():face); // normal siempre exterior
+  const fan=f.reduce((s,face)=>s+face.length,0);
+  if(f.length!==detail||fan>MAX_FAN)throw Error('Densidad fuera de límite: '+f.length+' caras, '+fan+' triángulos de abanico');
+  const data=[];
+  for(const face of f){
+   const center=centroid(p,face),normal=unit(newell(p,face));
+   for(let i=0;i<face.length;i++){
+    const a=p[face[i]],b=p[face[(i+1)%face.length]];
+    for(const q of [center,a,b])data.push(...q,...normal,...a,...b);
    }
-   f=f.flatMap(([a,b,c])=>{
-    const i=mid(a,b),j=mid(b,c),k=mid(c,a);
-    return [[a,i,k],[b,j,i],[c,k,j],[i,j,k]];
-   });
   }
-  // Polar dual keeps all vertices of each pentagon or hexagon coplanar.
-  if(shape!=='tri'){
-   const rings=p.map(()=>[]);
-   const dual=f.map(([a,b,c],i)=>{
-    for(const v of [a,b,c])rings[v].push(i);
-    const n=cross(sub(p[b],p[a]),sub(p[c],p[a]));
-    return mul(n,1/dot(n,p[a]));
-   });
-   f=rings.map((ring,i)=>order(dual,ring,p[i]));p=dual;
-  }
+  const sizes={};for(const face of f)sizes[face.length]=(sizes[face.length]||0)+1;
+  const buffer=new Float32Array(data);
+  const stats={faces:f.length,sizes,fan,bytes:buffer.byteLength+fan*9,submitted:2*fan,
+   text:Object.entries(sizes).map(([n,c])=>c+' '+names[n]).join(' + ')};
+  return {p,f,data:buffer,stats};
  }
- const radius=Math.max(...p.map(len));p=p.map(v=>mul(v,1/radius));
- const data=[];
- for(const face of f){
-  const center=mul(face.map(i=>p[i]).reduce(add),1/face.length);
-  const normal=unit(cross(sub(p[face[1]],p[face[0]]),sub(p[face[2]],p[face[0]])));
-  for(let i=0;i<face.length;i++){
-   const a=p[face[i]],b=p[face[(i+1)%face.length]];
-   for(const q of [center,a,b])data.push(...q,...normal,...a,...b);
+ // Comprobación: caras, cierre (cada arista dirigida aparece una vez y su inversa otra), Euler, normales exteriores y planitud.
+ function validate(m){
+  const dir=new Map();let closed=true;
+  for(const face of m.f)face.forEach((a,i)=>{const k=a+'>'+face[(i+1)%face.length];dir.set(k,(dir.get(k)||0)+1)});
+  for(const [k,c] of dir){const [a,b]=k.split('>');if(c!==1||dir.get(b+'>'+a)!==1)closed=false}
+  const V=new Set(m.f.flat()).size,E=dir.size/2,euler=V-E+m.f.length;
+  let minOut=1,flat=0,volume=0;
+  for(const face of m.f){
+   const n=unit(newell(m.p,face)),c=centroid(m.p,face);
+   minOut=Math.min(minOut,dot(n,unit(c)));
+   for(const i of face)flat=Math.max(flat,Math.abs(dot(n,sub(m.p[i],c))));
+   for(let i=1;i<face.length-1;i++)volume+=dot(m.p[face[0]],cross(m.p[face[i]],m.p[face[i+1]]))/6;
   }
+  return {faces:m.f.length,V,E,euler,closed,minOut,volume,flat,sizes:m.stats.sizes,fan:m.stats.fan,bytes:m.stats.bytes,submitted:m.stats.submitted};
  }
- return {p,f,data:new Float32Array(data)};
+const rgb=hex=>hex.slice(1).match(/../g).map(x=>parseInt(x,16));
+function colors(m,s,key){
+ const bytes=new Uint8Array(m.stats.fan*9),custom=s.paint?.[key]||{};
+ const palette=[s.base,s.second,s.third].map(rgb);
+ let cursor=0;
+ m.f.forEach((face,i)=>{
+  let color=palette[0];
+  if(custom[i])color=rgb(custom[i]);
+  else if(s.pattern==='polygon'&&s.shape==='hex')color=rgb(face.length===5?s.pentColor:s.hexColor);
+  else if(s.pattern==='gradient'){
+   const t=(1-centroid(m.p,face)[1])*.5;
+   color=color.map((v,j)=>Math.round(v+(palette[1][j]-v)*t));
+  }else if(s.pattern==='alternate')color=palette[i%2];
+  else if(s.pattern==='random'){
+   const h=Math.sin((i+1)*12.9898+(s.seed||0)*78.233)*43758.5453;
+   color=palette[Math.floor((h-Math.floor(h))*3)];
+  }
+  for(let j=0;j<face.length*3;j++){bytes.set(color,cursor);cursor+=3}
+ });
+ return bytes;
+}
+// Mirror the vertex shader and test the actual triangle fans, including nonplanar quads.
+function hit(m,angles,x,y){
+ const [Y,X,Z]=[angles[1],angles[0],angles[2]].map(a=>[Math.cos(a),Math.sin(a)]);
+ const data=m.data;
+ function project(i){
+  const a=data[i],b=data[i+1],c=data[i+2];
+  const u=a*Y[0]-c*Y[1],v=a*Y[1]+c*Y[0];
+  const r=b*X[0]-v*X[1],z=b*X[1]+v*X[0],w=1-.19*z;
+  return [(u*Z[0]-r*Z[1])/w,(u*Z[1]+r*Z[0])/w,z/w];
+ }
+ let best=-Infinity,id=-1,k=0;
+ for(let i=0;i<m.f.length;i++)for(let j=0;j<m.f[i].length;j++,k+=36){
+  const a=project(k),b=project(k+12),c=project(k+24);
+  const u=b[0]-a[0],v=b[1]-a[1],r=c[0]-a[0],t=c[1]-a[1],det=u*t-v*r;
+  if(det<1e-9)continue;
+  const B=((x-a[0])*t-(y-a[1])*r)/det,C=(u*(y-a[1])-v*(x-a[0]))/det,A=1-B-C;
+  if(Math.min(A,B,C)<-1e-6)continue;
+  const depth=A*a[2]+B*b[2]+C*c[2];
+  if(depth>best){best=depth;id=i}
+ }
+ return id;
 }
 const vertex=`
+attribute vec3 faceRGB;
 attribute vec3 pos,norm,start,endPt;
 uniform vec3 angles;
 uniform vec2 scale;
-varying vec3 v,n,a,b;
+varying vec3 v,n,a,b,tint;
 mat2 rot(float t){float c=cos(t),s=sin(t);return mat2(c,s,-s,c);}
 vec3 spin(vec3 p){
  p.xz=rot(angles.y)*p.xz;p.yz=rot(angles.x)*p.yz;p.xy=rot(angles.z)*p.xy;return p;
 }
 void main(){
- v=spin(pos);n=spin(norm);a=spin(start);b=spin(endPt);
+ tint=pow(faceRGB,vec3(1.8));v=spin(pos);n=spin(norm);a=spin(start);b=spin(endPt);
  float w=1.-.19*v.z;
  gl_Position=vec4(v.xy*scale,-v.z*.45,w);
 }`;
 const fragment=`
 precision highp float;
-varying vec3 v,n,a,b;
-uniform vec3 edge;
+varying vec3 v,n,a,b,tint;
+uniform vec3 edge,vertexTint;
 uniform float opacity,roundness,px,width,power;
 float gauss(float x){return exp(-x*x);}
 void main(){
@@ -145,18 +295,20 @@ void main(){
  float windowLight=smoothstep(.76,.94,dot(r,normalize(vec3(-.48,.78,.48))));
  float panel=smoothstep(.89,.98,dot(r,normalize(vec3(.83,.3,-.32))));
  float shade=.5+.5*sin(12.*r.x+6.*r.y+2.*r.z);
- vec3 col=vec3(.008,.044,.126)+vec3(.03,.25,.48)*(fres*1.8+shade*.43);
+ vec3 col=tint*(.36+.84*fres+.25*shade)+vec3(.006);
  col+=vec3(.75,.95,1.)*(beam*.65+side*.46+spec*.92);
  col+=vec3(.76,.93,1.)*(1.48*windowLight+.85*panel);
- col+=vec3(.06,.26,.43)*pow(shade,3.);
- col+=vec3(.12,.09,.35)*gauss((r.y+.63)*6.);
+ col+=tint*.58*pow(shade,3.);
+ col+=mix(tint,vec3(.23,.11,.37),.24)*.55*gauss((r.y+.63)*6.);
+ // Preserve bright face detail while keeping the edges emissive.
+ col=col/(1.+.64*col);
  float line=width>0.?1.-smoothstep(max(0.,width*.5-.55),width*.5+.7,d/px):0.;
  float glow=gauss(d/.026)*.21*min(width,1.);
  float star=power*(gauss(endDist/.016)*2.2+gauss(endDist/.066)*.49);
- vec3 net=edge*(line*.79+glow+star)+vec3(.72,.92,1.)*star*.48;
- float alpha=opacity*(.75+.25*fres);
+ vec3 net=edge*(line*.79+glow)+vertexTint*star*1.45;
+ float alpha=opacity*(1.-.45*(1.-opacity)*(1.-fres));
  vec3 source=col*opacity+net;
- if(!front){source*=vec3(.43,.72,.95)*.74;alpha*=.65;}
+ if(!front){source*=vec3(.64,.68,.75);alpha*=.65;}
  gl_FragColor=vec4(source,alpha);
 }`;
 function create(canvas){
@@ -176,43 +328,59 @@ function create(canvas){
   const loc=gl.getAttribLocation(program,key);gl.enableVertexAttribArray(loc);
   gl.vertexAttribPointer(loc,3,gl.FLOAT,false,48,i*12);
  });
- const u=Object.fromEntries('angles scale edge opacity roundness px width power'.split(' ').map(k=>[k,gl.getUniformLocation(program,k)]));
+ const paintBuf=gl.createBuffer(),attr=gl.getAttribLocation(program,'faceRGB');
+ gl.bindBuffer(gl.ARRAY_BUFFER,paintBuf);gl.enableVertexAttribArray(attr);
+ gl.vertexAttribPointer(attr,3,gl.UNSIGNED_BYTE,true,0,0);
+ const u=Object.fromEntries('angles scale vertexTint edge opacity roundness px width power'.split(' ').map(k=>[k,gl.getUniformLocation(program,k)]));
  gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.enable(gl.CULL_FACE);gl.disable(gl.DEPTH_TEST);
- let key,count,size;
+ let key,count,stats,m,angles,dia,signature;
+ function pick(clientX,clientY){
+  const rect=canvas.getBoundingClientRect();
+  return hit(m,angles,((clientX-rect.left)*2/rect.width-1)*canvas.width/dia,
+   (1-(clientY-rect.top)*2/rect.height)*canvas.height/dia);
+ }
  function draw(s,offset=0){
-  if(key!==s.shape+s.detail){
-   const {data,f}=mesh(s.shape,s.detail);
-   count=data.length/12;size=f.length;key=s.shape+s.detail;
+  if(key!==s.shape+':'+s.detail){
+   m=mesh(s.shape,s.detail);const data=m.data;
+   gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+   count=data.length/12;stats=m.stats;key=s.shape+':'+s.detail;
    gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+  }
+  const sig=[key,s.pattern,s.base,s.second,s.third,s.pentColor,s.hexColor,s.seed,s.revision].join('/');
+  if(sig!==signature){
+   gl.bindBuffer(gl.ARRAY_BUFFER,paintBuf);gl.bufferData(gl.ARRAY_BUFFER,colors(m,s,key),gl.DYNAMIC_DRAW);signature=sig;
   }
   const w=canvas.clientWidth,h=canvas.clientHeight,dpr=Math.min(2,devicePixelRatio,Math.sqrt(1400000/Math.max(1,w*h)));
   const W=Math.max(1,Math.round(w*dpr)),H=Math.max(1,Math.round(h*dpr));
   if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H}
   gl.viewport(0,0,W,H);gl.clear(gl.COLOR_BUFFER_BIT);
-  const diameter=.81*Math.min(W,H);
+  const diameter=dia=.81*Math.min(W,H);
   gl.uniform2f(u.scale,diameter/W,diameter/H);
-  gl.uniform3fv(u.angles,[s.X,s.Y+offset,s.Z].map(x=>x*Math.PI/180));
+  gl.uniform3fv(u.angles,angles=[s.X,s.Y+offset,s.Z].map(x=>x*Math.PI/180));
+  gl.uniform3fv(u.vertexTint,rgb(s.vertexColor).map(x=>(x/255)**1.8));
   gl.uniform3fv(u.edge,s.edge.slice(1).match(/../g).map(x=>(parseInt(x,16)/255)**1.8));
   gl.uniform1f(u.px,2*dpr/diameter);gl.uniform1f(u.width,s.width);
   gl.uniform1f(u.power,s.light/100);gl.uniform1f(u.opacity,s.alpha/100);
   gl.uniform1f(u.roundness,s.round/100);
   for(const face of [gl.FRONT,gl.BACK]){gl.cullFace(face);gl.drawArrays(gl.TRIANGLES,0,count)}
-  return size;
+  return stats;
  }
- return {draw,destroy(){gl.deleteProgram(program);gl.deleteBuffer(buf)}};
+ return {draw,pick,destroy(){gl.deleteBuffer(paintBuf);gl.deleteProgram(program);gl.deleteBuffer(buf)}};
 }
-return {controls,mesh,create};
+return {controls,defaultDetail,mesh,validate,create};
 })();
 </script>
 <script>
 const canvas=document.querySelector('canvas'),get=id=>document.getElementById(id);
 const defaults=Object.fromEntries(GeometryBody.controls.map(c=>[c.key,c.value]));
-let s={...defaults},offset=0,drag=null,last,frame,paused=matchMedia('(prefers-reduced-motion: reduce)').matches,renderer;
+function initial(){return {...defaults,seed:0,paint:{},revision:0}}
+let tool='',historyStack=[],s=initial(),offset=0,drag=null,last,frame,paused=matchMedia('(prefers-reduced-motion: reduce)').matches,renderer;
 function render(){
  cancelAnimationFrame(frame);
- const count=renderer.draw(s,offset);
- get('info').textContent=count+' caras · '+(s.speed&&!paused?'En giro':'En pausa');
- get('pause').textContent=paused?'Reanudar':'Pausar giro';
+ const st=renderer.draw(s,offset);
+ get('info').textContent=st.faces+' caras ('+st.text+') · '+(s.speed&&!paused?'En giro':'En pausa');
+ get('hint').textContent=st.fan+' triángulos de abanico · búfer '+st.bytes.toLocaleString('es')+' B · '+st.submitted+' triángulos enviados por cuadro (2 pasadas). Arrastra para explorar.';
+  get('pause').textContent=paused?'Reanudar':'Pausar giro';
  if(!paused&&s.speed&&!drag&&!document.hidden)frame=requestAnimationFrame(tick);
 }
 function tick(t){
@@ -220,12 +388,19 @@ function tick(t){
 }
 function panel(){
  const box=get('controls');box.replaceChildren();
+ const polygon=s.pattern==='polygon'&&s.shape==='hex';
  for(const c of GeometryBody.controls){
+  if(c.patterns&&!c.patterns.includes(s.pattern)||polygon&&c.key==='base')continue;
   const label=document.createElement('label'),out=document.createElement('output');
   const input=document.createElement(c.type==='select'?'select':'input');
+  if(c.type==='color')label.className='swatch';
   label.htmlFor=c.key;label.append(c.label,out,input);box.append(label);input.id=c.key;
   if(c.type==='select'){
-   for(const [title,val] of c.options||c.optionsByValue[s[c.dependsOn]])input.add(new Option(title,val));
+   for(const [title,val] of c.options||c.optionsByValue[s[c.dependsOn]])if(val!=='polygon'||s.shape==='hex')input.add(new Option(title,val));
+   if(c.key==='pattern'&&s.pattern==='random'){
+    const shuffle=document.createElement('button');shuffle.textContent='Mezclar paleta';
+    shuffle.onclick=()=>{s.seed++;render()};box.append(shuffle);
+   }
   }else{
    input.type=c.type;
    if(c.type==='range')Object.assign(input,{min:c.min,max:c.max,step:c.step});
@@ -236,26 +411,67 @@ function panel(){
    s[c.key]=typeof c.value==='number'?Number(input.value):input.value;
    if(c.unit)out.value=input.value+c.unit;
    if(c.key==='shape'){
-    const opts=GeometryBody.controls.find(x=>x.key==='detail').optionsByValue[s.shape];
-    s.detail=s.shape==='tri'?1:opts[0][1];panel();get('shape').focus();
+    s.detail=GeometryBody.defaultDetail[s.shape];
+    if(s.shape!=='hex'&&s.pattern==='polygon')s.pattern='solid';
+    panel();get('shape').focus();
    }
+   if(c.key==='pattern'){panel();get('pattern').focus()}
+   if(c.key==='shape'||c.key==='detail')statusText();
    render();
   };
  }
 }
-get('pause').onclick=()=>{paused=!paused;last=undefined;render()};
-get('reset').onclick=()=>{s={...defaults};offset=0;paused=matchMedia('(prefers-reduced-motion: reduce)').matches;panel();render()};
+const meshKey=()=>s.shape+':'+s.detail;
+function statusText(note=''){
+ const count=Object.keys(s.paint[meshKey()]||{}).length;
+ get('undo').disabled=!historyStack.some(entry=>entry.key===meshKey());
+ get('clear').disabled=!count;
+ get('message').textContent=(note|| (tool?'Toca una cara para '+(tool==='brush'?'pintarla':'borrar su pintura')+'. Arrastra para girar.':'Arrastra para girar. Activa Pintar cara y toca una faceta.'))+(count?' · '+count+' de '+s.detail+' pintadas':'');
+}
+function setTool(next){
+ tool=next;
+ if(tool)paused=true;
+ for(const id of ['brush','erase'])get(id).setAttribute('aria-pressed',tool===id);
+ canvas.style.cursor=tool?'crosshair':'grab';statusText();render();
+}
+for(const id of ['brush','erase'])get(id).onclick=()=>setTool(tool===id?'':id);
+get('ink').oninput=()=>setTool('brush');
+function edit(id){
+ const key=meshKey(),layer=s.paint[key]||{};
+ const next=tool==='brush'?get('ink').value:undefined;
+ if(id!==null&&layer[id]===next)return;
+ historyStack.push({key,layer});if(historyStack.length>80)historyStack.shift();
+ const copy=id===null?{}:{...layer};
+ if(id!==null){if(next)copy[id]=next;else delete copy[id]}
+ s.paint[key]=copy;s.revision++;render();
+ statusText(id===null?'Pintura eliminada de esta malla.':'Cara '+(id+1)+(next?' · '+next.toUpperCase():' · Color restaurado'));
+}
+get('clear').onclick=()=>edit(null);
+get('undo').onclick=()=>{
+ const i=historyStack.map(entry=>entry.key).lastIndexOf(meshKey());
+ if(i<0)return;
+ s.paint[meshKey()]=historyStack.splice(i,1)[0].layer;s.revision++;statusText();render();
+};
+get('pause').onclick=()=>{paused=!paused;last=undefined;if(!paused)setTool('');else render()};
+get('reset').onclick=()=>{s=initial();historyStack=[];offset=0;paused=matchMedia('(prefers-reduced-motion: reduce)').matches;panel();setTool('')};
 canvas.onpointerdown=e=>{
- if(!e.isPrimary)return;
+ if(!e.isPrimary||e.button!==0)return;
  canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,s.X,s.Y];render();
 };
 canvas.onpointermove=e=>{
  if(!drag||!e.isPrimary)return;
+ if(!drag.moved&&Math.hypot(e.clientX-drag[0],e.clientY-drag[1])<4)return;
+ drag.moved=true;
  const wrap=x=>Math.round(((x+180)%360+360)%360-180);
  const k=180/Math.min(canvas.clientWidth,canvas.clientHeight);
  s.X=wrap(drag[2]+(e.clientY-drag[1])*k);s.Y=wrap(drag[3]-(e.clientX-drag[0])*k);
  for(const a of ['X','Y']){get(a).value=s[a];get(a).previousSibling.value=s[a]+'°'}
  render();
+};
+canvas.onpointerup=e=>{
+ if(!drag||!e.isPrimary||drag.moved||!tool)return;
+ const face=renderer.pick(e.clientX,e.clientY);
+ if(face>=0)edit(face);
 };
 canvas.onlostpointercapture=()=>{drag=null;last=undefined;render()};
 try{
