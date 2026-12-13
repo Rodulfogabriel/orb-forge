@@ -16,6 +16,12 @@ label:has([type=color]){flex-wrap:nowrap}nav,footer{justify-content:center;flex-
 nav i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px}
 p{color:#a4a9b6;font-size:13px;margin:12px 0}#reset{font-size:12px}
 @media(max-width:780px){main{padding:14px}article{display:block;padding-top:14px}canvas{height:min(44svh,85vw)}nav button{padding:8px;font-size:12px}aside{padding:16px}}
+#panel{display:grid;grid-template-columns:1fr 1fr;column-gap:12px}#panel>*{grid-column:1/-1}
+#panel .swatch{grid-column:auto;flex-wrap:wrap;align-content:start;gap:5px}
+.swatch input[type=color]{width:100%;height:32px;cursor:pointer}
+.swatch input[type=text]{font:12px monospace;text-transform:uppercase;background:#0e1218;border:1px solid var(--line);border-radius:5px;padding:5px;min-width:0}
+.swatch input:invalid{border-color:coral}section{position:sticky;top:14px;align-self:start}
+@media(max-width:780px){section{position:static}}
 </style>
 <main><header>◇ ORB FORGE <small>SUPERFICIE / 03</small></header>
 <article><section>
@@ -101,7 +107,10 @@ const MaterialLayer=(()=>{
  {key:'base',label:'Color base',type:'color',value:'#131622'},
  {key:'accent',label:'Color secundario',type:'color',value:'#737e87'},
  range('size','Escala',2.2,.5,6,.1),range('relief','Relieve',58),range('contrast','Contraste',55),
- {key:'fire',label:'Color de grietas',type:'color',value:'#ff742b'},range('emission','Luz de grietas',90)
+ range('depth','Profundidad de grietas',72),range('width','Ancho de grietas',48,5,100),
+ {key:'wall',label:'Pared interior',type:'color',value:'#6a3020'},
+ {key:'fire',label:'Lava',type:'color',value:'#ff6820'},
+ range('emission','Intensidad de luz',85),range('bounce','Luz en los bordes',42)
  ];
  const vs=`#version 300 es
  in vec3 position,normal,local;
@@ -119,7 +128,8 @@ const MaterialLayer=(()=>{
  out vec4 result;
  uniform sampler3D grain;
  uniform int material,pattern;
- uniform vec3 base,accent,fire;
+ uniform vec3 base,accent,fire,wall;
+ uniform float depth,width,bounce;
  uniform float rough,size,relief,contrast,emission;
  float noise(vec3 p){return texture(grain,p/64.).r;}
  float fbm(vec3 p){
@@ -135,20 +145,65 @@ const MaterialLayer=(()=>{
   return (vec3(1.,.89,.79)*(strip+key*2.)+vec3(.52,.8,1.)*side+
     vec3(.56,.69,.86)*(.1+.52*smoothstep(.1,.25+w*.48,r.y)))*(1.2-.64*w);
  }
+ // Sample the same 3D field on the lip and along the ray into the trench.
+ float fissure(vec3 x){
+  vec3 a=x*1.62;
+  float s=textureLod(grain,a/64.,0.).r;
+  s+=.44*textureLod(grain,(a*2.26+18.)/64.,0.).r;
+  s+=.19*textureLod(grain,(a*5.67+5.)/64.,0.).r;
+  s+=.085*textureLod(grain,(a*13.3+11.)/64.,0.).r;
+  return abs(s-.8575);
+ }
  void main(){
   vec3 q=normalize(uv)*size;
   float f=fbm(q*2.7),fine=fbm(q*11.),dust=noise(q*48.);
   float v=f,h=f,crack=0.,halo=0.;
   if(pattern==0){v=0.;h=0.;}
   if(pattern==1){v=f*.7+fine*.3;h=f+.29*fine+.028*dust;}
-  if(pattern==2||pattern==4){
+  float heat=0.,trench=0.,floorMask=0.,deep=0.,rim=0.,wallLight=0.;
+  if(pattern==2){
+   float d=fissure(q),w=.014+.113*width,aa=clamp(fwidth(d)*.52,.001,.017);
+   trench=1.-smoothstep(w-aa,w+aa,d);
+   rim=exp(-abs(d-w)*49.);
+   vec3 viewN=normalize(N);
+   vec3 px=dFdx(pos),py=dFdy(pos);
+   vec3 tx=dFdx(q),ty=dFdy(q);
+   vec3 side=normalize(vec3(-.62,.78,.44));
+   vec3 slopeDir=normalize(vec3(dFdx(d),dFdy(d),.00001));
+   wallLight=.5+.5*dot(-slopeDir,side);
+   // Convert a camera ray to texture-space displacement, then intersect tapered walls.
+   vec3 eye=vec3(0.,0.,-1.);
+   vec3 tang=eye-dot(eye,viewN)*viewN;
+   float det=dot(px,cross(py,viewN));
+   vec3 ray=(tx*dot(tang,cross(py,viewN))+ty*dot(tang,cross(viewN,px)))*sign(det)/max(abs(det),1.e-8);
+   ray*=.054*depth/max(.42,viewN.z);
+   if(trench>.001){
+    heat=1.-smoothstep(0.,w,d);
+    float gap=w-d;
+    deep=1.;floorMask=1.;
+    for(int i=1;i<=12;i++){
+     float t=float(i)/12.;
+     float nextGap=w*(1.-.42*depth*t)-fissure(q+ray*t);
+     if(nextGap<0.){
+      deep=t-clamp(-nextGap/(gap-nextGap),0.,1.)/12.;
+      floorMask=1.-smoothstep(0.,aa,-nextGap+(.999-t)*.18);
+      break;
+     }
+     gap=nextGap;
+    }
+   }
+   v=.19+fine*.39+d*.7;
+   h=.55*f+.23*fine+.014*dust-.17*depth*(1.-smoothstep(w,w+.04,d));
+   halo=exp(-max(0.,d-w)*34.);
+  }
+  if(pattern==4){
    float field=fbm(q*1.45+.67*(f-.5))-.502;
    float dist=abs(field),aa=max(.0008,fwidth(field)*.48);
-   float width=pattern==2?.012:.005;
-   crack=1.-smoothstep(width-aa,width+aa,dist);
+   float iceWidth=.005;
+   crack=1.-smoothstep(iceWidth-aa,iceWidth+aa,dist);
    halo=exp(-dist*31.);
-   v=pattern==2?.15+fine*.42+dist*.85:clamp(.15+.55*f+crack*.6+halo*.26,0.,1.);
-   h=pattern==2?.55*f+.23*fine+.014*dust-.24*halo:f*.32+.15*fine-.14*halo;
+   v=clamp(.15+.55*f+crack*.6+halo*.26,0.,1.);
+   h=f*.32+.15*fine-.14*halo;
   }
   if(pattern==3){
    float bands=abs(sin(3.1*q.y+1.3*q.x+7.6*f+.65*fine));
@@ -174,7 +229,15 @@ const MaterialLayer=(()=>{
          env*(.32+fres)+albedo*pow(max(.0,dot(refracted,light)),3.);
   }
   color+=vec3(.31,.57,.94)*fres*.22;
-  color+=fire*emission*(crack*2.3+halo*.48)+vec3(1.,.54,.19)*fire*crack*emission*emission;
+  if(pattern==2){
+   float ao=1.-.8*depth*deep;
+   vec3 rock=color*(1.-.58*depth*halo)+albedo*rim*.36*diffuse;
+   vec3 inside=wall*(.14+wallLight*1.2)*ao*(.45+fine);
+   vec3 pool=fire*(.19+emission*(.75+2.8*fine+heat*2.4)) + vec3(.42)*heat*heat*emission*max(max(fire.r,fire.g),fire.b)*(1.-.25*depth);
+   inside+=fire*bounce*emission*(.04+.9*deep*deep);
+   color=mix(rock,mix(inside,pool,floorMask),trench);
+   color+=fire*bounce*emission*halo*.30*(1.-trench);
+  }else if(pattern==4)color+=fire*emission*(crack*2.3+halo*.48);
   result=vec4(pow(1.-exp(-color*1.45),vec3(.53)),1.);
  }`;
  return {controls,presets,vs,fs};
@@ -254,8 +317,12 @@ function init(){
   cancelAnimationFrame(frame);last=undefined;
   for(const c of controls){
    const k=c.key,input=$(k);input.value=s[k];
-   const show=k==='amplitude'?s.body:['fire','emission'].includes(k)?[2,4].includes(s.pattern):['size','contrast','relief','accent'].includes(k)?s.pattern!==0:true;
+   const show=['depth','width','wall','bounce'].includes(k)?s.pattern===2:k==='amplitude'?s.body:['fire','emission'].includes(k)?[2,4].includes(s.pattern):['size','contrast','relief','accent'].includes(k)?s.pattern!==0:true;
    input.parentElement.style.display=show?'flex':'none';
+   if(c.type==='color'){
+    if(document.activeElement!==input.nextSibling)input.nextSibling.value=s[k];
+    input.previousSibling.data=({base:s.pattern===2?'Roca · base':'Color base',accent:s.pattern===2?'Roca · vetas':'Color secundario',fire:s.pattern===2?'Lava':'Grietas'})[k]||c.label;
+   }
    if(c.type==='range')input.previousSibling.value=s[k]+(k==='size'?'×':'%');
    if(U[k]===null)continue;
    if(c.type==='color')gl.uniform3fv(U[k],s[k].slice(1).match(/../g).map(v=>(parseInt(v,16)/255)**2.2));
@@ -273,13 +340,20 @@ function init(){
   const label=document.createElement('label'),input=document.createElement(c.options?'select':'input');
   if(c.options)c.options.forEach((name,i)=>input.add(new Option(name,i)));
   else{input.type=c.type;if(c.type==='range')Object.assign(input,{min:c.min,max:c.max,step:c.step})}
-  input.id=c.key;label.htmlFor=c.key;label.append(c.label,document.createElement('output'),input);$('panel').append(label);
+  input.id=c.key;label.htmlFor=c.key;
+  if(c.type==='color'){
+   const hex=document.createElement('input');hex.type='text';hex.maxLength=7;hex.pattern='#?[a-fA-F0-9]{6}';hex.setAttribute('aria-label',c.label+' en hexadecimal');
+   hex.oninput=()=>{if(/^#?[a-f0-9]{6}$/i.test(hex.value)){input.value='#'+hex.value.replace('#','');input.oninput()}};
+   hex.onblur=()=>hex.value=s[c.key];
+   label.className='swatch';label.append(c.label,input,hex);
+  }else label.append(c.label,document.createElement('output'),input);
+  $('panel').append(label);
   input.oninput=()=>{s[c.key]=c.type==='color'?input.value:Number(input.value);refresh()};
  }
  for(const [name,color,material,pattern,base,accent,rough,relief,emission] of presets){
   const button=document.createElement('button'),dot=document.createElement('i');dot.style.background=color;
   button.append(dot,name);document.querySelector('nav').append(button);
-  button.onclick=()=>{Object.assign(s,{material,pattern,base,accent,rough,relief,emission,fire:color,size:2.2,contrast:55});refresh()};
+  button.onclick=()=>{Object.assign(s,{depth:72,width:48,bounce:42,wall:defaults.wall,material,pattern,base,accent,rough,relief,emission,fire:color,size:2.2,contrast:55});refresh()};
  }
  $('pause').onclick=()=>{paused=!paused;refresh()};
  $('spin').onclick=()=>{spin=!spin;refresh()};
