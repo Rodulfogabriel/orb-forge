@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Orb Forge · Orgánico</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#a2f5cd;--line:#ffffff17;--muted:#a3b9b9}
+body{margin:0;background:#080f12;color:#f2f8f6;font:14px Arial,sans-serif}
+main{margin:auto;max-width:1260px;padding:22px 4vw}
+header,footer,label,.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+header{border-bottom:1px solid var(--line);padding-bottom:18px;letter-spacing:.17em;font-size:12px;font-weight:700}
+small,output{color:var(--mint);font-size:12px;font-variant-numeric:tabular-nums}
+article{display:grid;grid-template-columns:minmax(0,1fr) 326px;gap:3vw;align-items:center;padding-top:20px}
+section{text-align:center;min-width:0;position:relative}
+canvas{display:block;width:100%;height:min(65svh,59vw);touch-action:none;cursor:grab;background:radial-gradient(ellipse closest-side,#16494277,transparent)}
+canvas:active{cursor:grabbing}aside{background:#101c20;border:1px solid var(--line);padding:21px;border-radius:21px}
+h1{font-size:27px;letter-spacing:-1px;margin:0}h2{font-size:11px;letter-spacing:.16em;color:var(--muted);margin:18px 0 10px;border-top:1px solid var(--line);padding-top:16px}
+label{font-size:13px;flex-wrap:wrap;gap:4px;margin-top:10px}
+select,button{font:inherit;cursor:pointer;border:1px solid #ffffff24;color:inherit;background:#17282d;padding:10px 12px;border-radius:11px}
+button:hover,select:hover{border-color:var(--mint)}
+button[aria-pressed=true],#freeze{background:var(--mint);color:#0a3027;font-weight:600}
+#freeze[aria-pressed=true]{background:#ffe1a3;color:#442707}
+select,input[type=range]{width:100%}input{margin:0;accent-color:var(--mint);cursor:pointer;height:16px}input[type=color]{height:28px;width:52px;background:transparent;border:0}
+footer{justify-content:center;flex-wrap:wrap}p{color:var(--muted);font-size:13px;line-height:1.5}
+details{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}summary{cursor:pointer;color:var(--mint)}
+#tools{display:flex;gap:6px;justify-content:center;margin:10px 0}#tools button{font-size:12px}
+#status{position:absolute;top:12px;left:8px;letter-spacing:.12em;font-size:10px}
+@media(max-width:780px){article{display:block;padding-top:0}main{padding:14px}canvas{height:min(43svh,90vw)}header{padding-bottom:12px}aside{padding:16px}button{padding:9px;font-size:13px}#status{top:6px}p{margin:7px 0 13px}}
+</style>
+<main>
+<header>◈ ORB FORGE <small>CUERPO / 02</small></header>
+<article>
+<section>
+<small id="status"></small>
+<canvas aria-label="Orbe orgánico interactivo"></canvas>
+<footer><button id="freeze">Congelar forma</button><button id="spin">Giro automático</button><button id="center">Centrar</button></footer>
+<div id="tools"><button id="turn">Girar</button><button id="grow">+ Grama</button><button id="erase">Borrar grama</button></div>
+<p id="help">Arrastra para girar. Congela la forma y explórala desde otro ángulo.</p>
+</section>
+<aside><div class="row"><h1>Orgánico</h1><button id="reset">Restablecer</button></div>
+<div id="shape"></div><h2>COMPORTAMIENTO</h2><div id="motion"></div>
+<details><summary>Orientación y grama</summary><div id="extra"></div><button id="clear" style="margin-top:14px">Quitar toda la grama</button></details>
+</aside></article></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),canvas=document.querySelector('canvas');
+const OrganicBody=(()=>{
+ const range=(key,label,value,min=0,max=100,step=1,unit='%')=>({key,label,value,min,max,step,unit,type:'range'});
+ const select=(key,label,value,options)=>({key,label,value,options,type:'select'});
+ const controls={
+ shape:[select('form','Forma','ameba',{ameba:'Ameba',cell:'Célula',drop:'Gota',sym:'Simbionte',spike:'Espinoso'}),
+ {type:'color',key:'color',label:'Color del cuerpo',value:'#26b699'},
+ range('radius','Radio',78,35,100),range('count','Protuberancias',8,3,20,1,' '),range('length','Extensión',60),range('smooth','Suavidad',54),range('symmetry','Simetría bilateral',0)],
+ motion:[select('mode','Movimiento','flow',{flow:'Fluido',pulse:'Latido',wave:'Ondulación',still:'Estático'}),
+ range('amplitude','Amplitud',62),range('speed','Velocidad',55,0,150),range('elastic','Elasticidad',60),range('pulse','Pulsación',15,0,120,1,' lpm')],
+ extra:[...['X','Y','Z'].map(k=>range(k,'Rotación '+k,0,-180,180,1,'°')),range('brush','Pincel',15,3,35),range('height','Altura de la grama',55,10,100),range('wind','Viento',40)]};
+ const defaults=Object.fromEntries(Object.values(controls).flat().map(c=>[c.key,c.value]));
+ // Stable surface indices shared by the body, normals and painted roots.
+ function surface(rows=60,cols=104){
+  const dirs=[0,1,0],indices=[];
+  for(let j=1;j<rows;j++)for(let i=0;i<cols;i++){
+   const a=Math.PI*j/rows,b=2*Math.PI*i/cols;
+   dirs.push(Math.sin(a)*Math.cos(b),Math.cos(a),Math.sin(a)*Math.sin(b));
+  }
+  const end=dirs.length/3;dirs.push(0,-1,0);
+  const idx=(j,i)=>j===0?0:j===rows?end:1+(j-1)*cols+i%cols;
+  for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+   const a=idx(j,i),b=idx(j,i+1),c=idx(j+1,i),d=idx(j+1,i+1);
+   if(j)indices.push(a,b,c);
+   if(j<rows-1)indices.push(b,d,c);
+  }
+  return {dirs:new Float32Array(dirs),indices:new Uint16Array(indices)};
+ }
+ function deform(s,t,beat,dirs,p){
+  const {sin,cos,sqrt,abs,max}=Math;
+  const amp=s.amplitude*.01,elastic=s.elastic*.01;
+  const k=({ameba:6,cell:12,drop:5,sym:19,spike:48})[s.form]*(1.65-s.smooth*.012);
+  const strength=({ameba:.56,cell:.24,drop:.14,sym:.78,spike:.74})[s.form]*s.length*.01;
+  const lobes=[];
+  for(let i=0;i<s.count;i++){
+   const a=2.399963*i+.3, y=1-2*(i+.5)/s.count;
+   const drift=s.mode==='flow'?amp:0;
+   const angle=a+drift*.65*sin(t*.83+i*4.1);
+   const h=sampleLatitude(y,drift,t,i),rad=sqrt(1-h*h);
+   const phase=sin(t*1.6+i*7.1+elastic*cos(t+i));
+   lobes.push([cos(angle)*rad,h,sin(angle)*rad,1+drift*.59*phase]);
+  }
+  const pulse=Math.pow(.5+.5*cos(beat),5);
+  const scale=s.radius*.0093*(1+(s.mode==='pulse'?amp*.22:0)*(pulse-.32));
+  for(let i=0;i<dirs.length;i+=3){
+   const x=dirs[i],y=dirs[i+1],z=dirs[i+2];
+   let sum=0,mirror=0;
+   for(let l=0;l<lobes.length;l++){
+    const [u,v,w,weight]=lobes[l],q=1-y*v-z*w,d=x*u;
+    const a=1+k*max(0,q-d),b=1+k*max(0,q+d);
+    sum+=weight/(a*a*a);
+    if(s.symmetry)mirror+=weight/(b*b*b);
+   }
+   sum+=(mirror-sum)*s.symmetry*.005;
+   let radius=.78+strength*sum/(1+.24*sum);
+   if(s.form==='drop')radius*=1-.23*y;
+   if(s.mode==='wave')radius+=.13*amp*sin(8*y-3*t+2*z+elastic*sin(4*y+t));
+   if(s.mode==='flow')radius+=.085*amp*sin(5*y+t*1.8+2*z+elastic*cos(t+3*z));
+   const raw=radius*scale;
+   const rr=raw>.82?.82+.13*Math.tanh((raw-.82)/.13):raw;
+   p[i]=x*rr;p[i+1]=y*rr*(s.form==='drop'?1.22:1);p[i+2]=z*rr;
+  }
+ }
+ function sampleLatitude(y,a,t,i){return Math.max(-.995,Math.min(.995,y+.24*a*Math.sin(1.13*t+3*i)))}
+ return {controls,defaults,surface,deform};
+})();
+const gl=canvas.getContext('webgl',{antialias:true,alpha:true});
+function init(){
+ if(!gl)throw Error('Este navegador requiere WebGL para mostrar el orbe.');
+ const vs=`
+ attribute vec3 position,normal,local;
+ uniform mat3 rotation;
+ uniform vec2 fit;
+ uniform float grass,wind,height;
+ varying vec3 n,p,q;
+ void main(){
+  vec3 v=position;
+  if(grass>.5){
+   vec3 axis=normalize(cross(normal,abs(normal.y)<.95?vec3(0,1,0):vec3(1,0,0)));
+   v+=axis*local.x*.006;
+   v+=local.y*height*(normal*(.065+.11*local.z)+vec3(.028+.023*sin(wind+position.z*8.+local.z),0.,.018));
+  }
+  n=rotation*normal;p=rotation*v;q=local;
+  gl_Position=vec4(p.xy*fit,-p.z*.5,1.);
+ }`;
+ const fs=`
+ precision highp float;
+ varying vec3 n,p,q;
+ uniform float grass;
+ uniform vec3 tint;
+ float sq(float a){return a*a;}
+ void main(){
+  vec3 N=normalize(n),l=normalize(vec3(-.54,.75,.5));
+  float light=dot(N,l);
+  if(grass>.5){
+   vec3 blade=mix(vec3(.018,.16,.066),mix(vec3(.32,.79,.17),vec3(.83,.98,.35),q.z),q.y);
+   gl_FragColor=vec4(blade*(.64+.41*light),1.);return;
+  }
+  vec3 r=reflect(vec3(0.,0.,-1.),N);
+  float rim=pow(1.-max(0.,N.z),3.);
+  float veins=sin(9.*q.y+3.*sin(4.*q.x+2.*q.z)+sin(8.*q.z));
+  float diffuse=.08+.76*pow(.5+.5*light,2.);
+  vec3 col=tint*diffuse*(.84+.11*veins+.18*length(p));
+  col+=tint*.24*max(0.,dot(N,normalize(vec3(.8,-.6,.3))));
+  col+=mix(tint,vec3(.67,.92,1.),.35)*rim*(.42+.5*max(0.,N.y));
+  float spot=max(0.,dot(r,l));
+  float strip=exp(-sq((r.y-.62+.24*r.x)*10.))*smoothstep(.08,.6,-r.x);
+  float side=exp(-sq((r.x-.84)*13.))*smoothstep(-.5,.5,r.y);
+  col+=vec3(.87,1.,.98)*(.32*pow(spot,9.)+.68*pow(spot,75.)+.58*strip+.32*side);
+  col+=vec3(.32,.54,.8)*pow(max(0.,dot(r,normalize(vec3(.64,-.76,-.25)))),11.)*.65;
+  gl_FragColor=vec4(col,1.);
+ }`;
+ const prog=gl.createProgram();
+ for(const [type,src] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){
+  const sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);
+  if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));
+  gl.attachShader(prog,sh);gl.deleteShader(sh);
+ }
+ gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));
+ gl.useProgram(prog);gl.enable(gl.DEPTH_TEST);
+ const uniform=k=>gl.getUniformLocation(prog,k);
+ const U=Object.fromEntries(['rotation','fit','grass','wind','height','tint'].map(k=>[k,uniform(k)]));
+ const attrs=['position','normal','local'].map(k=>gl.getAttribLocation(prog,k));
+ const {dirs,indices}=OrganicBody.surface(),p=new Float32Array(dirs.length),n=new Float32Array(p.length);
+ const painted=new Uint8Array(indices.length/3),blades=new Float32Array(painted.length*27);
+ let paintedCount=0;
+ function buffer(array,target=gl.ARRAY_BUFFER){
+  const b=gl.createBuffer();gl.bindBuffer(target,b);gl.bufferData(target,array,gl.STATIC_DRAW);return b;
+ }
+ const pos=buffer(p),norm=buffer(n),coord=buffer(dirs),blade=buffer(0);buffer(indices,gl.ELEMENT_ARRAY_BUFFER);
+ function attr(i,b,stride=0,offset=0){
+  gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.enableVertexAttribArray(attrs[i]);gl.vertexAttribPointer(attrs[i],3,gl.FLOAT,false,stride,offset);
+ }
+ function normals(){
+  n.fill(0);
+  for(let i=0;i<indices.length;i+=3){
+   const a=3*indices[i],b=3*indices[i+1],c=3*indices[i+2];
+   const x=p[b]-p[a],y=p[b+1]-p[a+1],z=p[b+2]-p[a+2],u=p[c]-p[a],v=p[c+1]-p[a+1],w=p[c+2]-p[a+2];
+   const X=y*w-z*v,Y=z*u-x*w,Z=x*v-y*u;
+   for(let j=i;j<i+3;j++){const k=3*indices[j];n[k]+=X;n[k+1]+=Y;n[k+2]+=Z}
+  }
+  for(let i=0;i<n.length;i+=3){
+   const k=1/(Math.hypot(n[i],n[i+1],n[i+2])||1);n[i]*=k;n[i+1]*=k;n[i+2]*=k;
+  }
+ }
+ let s={...OrganicBody.defaults},t=0,beat=0,wind=0,paused=false,spin=false,tool='turn',drag,last,frame,dirty=true;
+ let mat,fx,fy;
+ function rotation(){
+  const [a,b,c]=[s.X,s.Y,s.Z].map(v=>v*Math.PI/180);
+  const x=Math.cos(a),y=Math.cos(b),z=Math.cos(c),u=Math.sin(a),v=Math.sin(b),w=Math.sin(c);
+  return new Float32Array([z*y,w*y,-v,z*v*u-w*x,w*v*u+z*x,y*u,z*v*x+w*u,w*v*x-z*u,y*x]);
+ }
+ function grass(){
+  let k=0;
+  for(let i=0;i<painted.length;i++)if(painted[i]){
+   const a=indices[i*3]*3,b=indices[i*3+1]*3,c=indices[i*3+2]*3;
+   const seed=(i*.61803399)%1;
+   for(let j=0;j<3;j++){
+    for(let d=0;d<3;d++)blades[k++]=(p[a+d]+p[b+d]+p[c+d])/3;
+    for(let d=0;d<3;d++)blades[k++]=n[a+d];
+    blades[k++]=j===0?-1:j===1?1:0;blades[k++]=j===2?1:0;blades[k++]=seed;
+   }
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER,blade);gl.bufferData(gl.ARRAY_BUFFER,blades.subarray(0,k),gl.DYNAMIC_DRAW);
+ }
+ function draw(){
+  const w=canvas.clientWidth,h=canvas.clientHeight,d=Math.min(devicePixelRatio,2,Math.sqrt(1100000/Math.max(w*h,1)));
+  const W=Math.max(1,Math.round(w*d)),H=Math.max(1,Math.round(h*d));
+  if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H}
+  gl.viewport(0,0,W,H);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  if(dirty){
+   OrganicBody.deform(s,t,beat,dirs,p);normals();
+   gl.bindBuffer(gl.ARRAY_BUFFER,pos);gl.bufferSubData(gl.ARRAY_BUFFER,0,p);
+   gl.bindBuffer(gl.ARRAY_BUFFER,norm);gl.bufferSubData(gl.ARRAY_BUFFER,0,n);
+   if(paintedCount)grass();dirty=false;
+  }
+  const size=Math.min(W,H)*(s.form==='drop'?.88:.99);
+  fx=size/W;fy=size/H;mat=rotation();
+  gl.uniformMatrix3fv(U.rotation,false,mat);gl.uniform2f(U.fit,fx,fy);
+  gl.uniform3fv(U.tint,s.color.slice(1).match(/../g).map(x=>parseInt(x,16)/255));
+  gl.uniform1f(U.grass,0);attr(0,pos);attr(1,norm);attr(2,coord);
+  gl.drawElements(gl.TRIANGLES,indices.length,gl.UNSIGNED_SHORT,0);
+  if(paintedCount){
+   gl.uniform1f(U.grass,1);gl.uniform1f(U.wind,wind);gl.uniform1f(U.height,s.height/72);
+   for(let i=0;i<3;i++)attr(i,blade,36,i*12);
+   gl.drawArrays(gl.TRIANGLES,0,paintedCount*3);
+  }
+ }
+ // Pick the closest visible triangle, then paint in undeformed surface coordinates.
+ function paint(e){
+  const rect=canvas.getBoundingClientRect(),x=(2*(e.clientX-rect.left)/rect.width-1)/fx,y=(1-2*(e.clientY-rect.top)/rect.height)/fy;
+  const view=new Float32Array(p.length);
+  for(let i=0;i<p.length;i+=3)for(let j=0;j<3;j++)view[i+j]=mat[j]*p[i]+mat[j+3]*p[i+1]+mat[j+6]*p[i+2];
+  let best=-Infinity,hit;
+  for(let i=0;i<indices.length;i+=3){
+   const a=indices[i]*3,b=indices[i+1]*3,c=indices[i+2]*3;
+   const X=x-view[a],Y=y-view[a+1],u=view[b]-view[a],v=view[b+1]-view[a+1],r=view[c]-view[a],w=view[c+1]-view[a+1];
+   const det=u*w-v*r;if(det<1e-10)continue;
+   const B=(X*w-Y*r)/det,C=(Y*u-X*v)/det,A=1-B-C;
+   if(Math.min(A,B,C)<-1e-6)continue;
+   const z=A*view[a+2]+B*view[b+2]+C*view[c+2];
+   if(z>best){best=z;hit=[0,1,2].map(j=>dirs[a+j]*A+dirs[b+j]*B+dirs[c+j]*C)}
+  }
+  if(!hit)return;
+  const limit=3*Math.cos(s.brush*.014)*Math.hypot(...hit);
+  for(let i=0;i<indices.length;i+=3){
+   let score=0;
+   for(let j=i;j<i+3;j++){
+    const k=3*indices[j];score+=dirs[k]*hit[0]+dirs[k+1]*hit[1]+dirs[k+2]*hit[2];
+   }
+   if(score>limit){
+    const value=Number(tool==='grow');paintedCount+=value-painted[i/3];painted[i/3]=value;
+   }
+  }
+  if(paintedCount)grass();draw();
+ }
+ const wrap=x=>((x+180)%360+360)%360-180;
+ function tick(now){
+  const dt=Math.min(.05,(now-(last??now))/1000);last=now;
+  if(!paused&&!drag){
+   t+=dt*s.speed*.023;beat+=dt*s.pulse*Math.PI/30;wind+=dt*s.wind*.05;
+   dirty=s.mode!=='still'&&s.amplitude>0&&(s.mode==='pulse'?s.pulse:s.speed)>0;
+  }
+  if(spin&&!drag){s.Y=wrap(s.Y+dt*15);sync('Y')}
+  draw();
+  if(spin||(!paused&&(dirty||paintedCount&&s.wind)))frame=requestAnimationFrame(tick);
+ }
+ function refresh(){
+  for(const key of ['pulse','speed','elastic','amplitude']){
+   const show=key==='pulse'?s.mode==='pulse':key==='amplitude'?s.mode!=='still':['wave','flow'].includes(s.mode);
+   $(key).parentElement.style.display=show?'flex':'none';
+  }
+  cancelAnimationFrame(frame);last=undefined;dirty=true;draw();
+  if(!document.hidden&&!drag)frame=requestAnimationFrame(tick);
+  $('status').textContent=paused?'◆ FORMA CONGELADA':'● VISTA 3D';
+  $('freeze').textContent=paused?'Reanudar':'Congelar forma';
+  $('freeze').setAttribute('aria-pressed',paused);$('spin').setAttribute('aria-pressed',spin);
+ }
+ const all=Object.values(OrganicBody.controls).flat();
+ function sync(key){
+  const c=all.find(c=>c.key===key),input=$(key);
+  input.value=c.type==='range'?Math.round(s[key]):s[key];
+  if(c.type==='range')input.previousSibling.value=input.value+c.unit;
+ }
+ for(const [group,list] of Object.entries(OrganicBody.controls))for(const c of list){
+  const label=document.createElement('label'),input=document.createElement(c.type==='select'?'select':'input');
+  if(c.options)for(const [id,name] of Object.entries(c.options))input.add(new Option(name,id));
+  else{input.type=c.type;if(c.type==='range')Object.assign(input,{min:c.min,max:c.max,step:c.step})}
+  input.id=c.key;label.htmlFor=c.key;label.append(c.label,document.createElement('output'),input);$(group).append(label);
+  input.oninput=()=>{s[c.key]=c.type==='range'?input.valueAsNumber:input.value;sync(c.key);refresh()};sync(c.key);
+ }
+ function choose(k){
+  tool=k;spin=false;
+  for(const el of $('tools').children)el.setAttribute('aria-pressed',el.id===tool);
+  canvas.style.cursor=tool==='turn'?'grab':'crosshair';
+  $('help').textContent=tool==='turn'?'Arrastra para girar. Congela la forma y explórala desde otro ángulo.':'Pinta sobre el cuerpo. Usa Girar para acceder al otro lado.';
+  refresh();
+ }
+ for(const el of $('tools').children)el.onclick=()=>choose(el.id);
+ $('freeze').onclick=()=>{paused=!paused;refresh()};
+ $('spin').onclick=()=>{spin=!spin;refresh()};
+ $('center').onclick=()=>{spin=false;for(const a of 'XYZ'){s[a]=0;sync(a)}refresh()};
+ $('clear').onclick=()=>{painted.fill(0);paintedCount=0;refresh()};
+ $('reset').onclick=()=>{
+  s={...OrganicBody.defaults};t=beat=wind=0;paused=false;painted.fill(0);paintedCount=0;
+  all.forEach(c=>sync(c.key));choose('turn');
+ };
+ canvas.onpointerdown=e=>{
+  if(!e.isPrimary||e.button!==0)return;
+  canvas.setPointerCapture(e.pointerId);drag={x:e.clientX,y:e.clientY,a:s.X,b:s.Y};
+  cancelAnimationFrame(frame);if(tool!=='turn')paint(e);
+ };
+ canvas.onpointermove=e=>{
+  if(!drag||!e.isPrimary)return;
+  if(tool!=='turn')return paint(e);
+  const speed=180/Math.min(canvas.clientWidth,canvas.clientHeight);
+  s.Y=wrap(drag.b+(e.clientX-drag.x)*speed);s.X=wrap(drag.a+(e.clientY-drag.y)*speed);
+  sync('X');sync('Y');draw();
+ };
+ canvas.onlostpointercapture=()=>{drag=null;refresh()};
+ document.addEventListener('visibilitychange',refresh);addEventListener('resize',refresh);
+ paused=matchMedia('(prefers-reduced-motion: reduce)').matches;choose('turn');
+}
+try{init()}catch(e){$('help').textContent=e.message;console.error(e)}
+</script></html>
