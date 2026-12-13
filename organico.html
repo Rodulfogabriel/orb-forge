@@ -11,36 +11,41 @@ main{margin:auto;max-width:1260px;padding:22px 4vw}
 header,footer,label,.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
 header{border-bottom:1px solid var(--line);padding-bottom:18px;letter-spacing:.17em;font-size:12px;font-weight:700}
 small,output{color:var(--mint);font-size:12px;font-variant-numeric:tabular-nums}
-article{display:grid;grid-template-columns:minmax(0,1fr) 326px;gap:3vw;align-items:center;padding-top:20px}
-section{text-align:center;min-width:0;position:relative}
+article{display:grid;grid-template-columns:minmax(0,1fr) 334px;gap:3vw;align-items:start;padding-top:20px}
+section{text-align:center;min-width:0;position:sticky;top:16px}
 canvas{display:block;width:100%;height:min(65svh,59vw);touch-action:none;cursor:grab;background:radial-gradient(ellipse closest-side,#16494277,transparent)}
-canvas:active{cursor:grabbing}aside{background:#101c20;border:1px solid var(--line);padding:21px;border-radius:21px}
+aside{background:#101c20;border:1px solid var(--line);padding:21px;border-radius:21px}
 h1{font-size:27px;letter-spacing:-1px;margin:0}h2{font-size:11px;letter-spacing:.16em;color:var(--muted);margin:18px 0 10px;border-top:1px solid var(--line);padding-top:16px}
 label{font-size:13px;flex-wrap:wrap;gap:4px;margin-top:10px}
 select,button{font:inherit;cursor:pointer;border:1px solid #ffffff24;color:inherit;background:#17282d;padding:10px 12px;border-radius:11px}
 button:hover,select:hover{border-color:var(--mint)}
 button[aria-pressed=true],#freeze{background:var(--mint);color:#0a3027;font-weight:600}
 #freeze[aria-pressed=true]{background:#ffe1a3;color:#442707}
+#erase[aria-pressed=true]{background:#ff6b6b;color:#2b0606}
 select,input[type=range]{width:100%}input{margin:0;accent-color:var(--mint);cursor:pointer;height:16px}input[type=color]{height:28px;width:52px;background:transparent;border:0}
 footer{justify-content:center;flex-wrap:wrap}p{color:var(--muted);font-size:13px;line-height:1.5}
-details{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}summary{cursor:pointer;color:var(--mint)}
-#tools{display:flex;gap:6px;justify-content:center;margin:10px 0}#tools button{font-size:12px}
-#status{position:absolute;top:12px;left:8px;letter-spacing:.12em;font-size:10px}
-@media(max-width:780px){article{display:block;padding-top:0}main{padding:14px}canvas{height:min(43svh,90vw)}header{padding-bottom:12px}aside{padding:16px}button{padding:9px;font-size:13px}#status{top:6px}p{margin:7px 0 13px}}
+details{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}summary{cursor:pointer;color:var(--mint);font-weight:600}
+#tools{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin:10px 0}#tools button{font-size:12px}
+#status{position:absolute;top:10px;left:8px;letter-spacing:.11em;font-size:11px;font-weight:700;pointer-events:none;background:#080f12b8;padding:4px 9px;border-radius:8px;border:1px solid var(--line)}
+.actions{display:flex;gap:8px;margin-top:14px}.actions button{flex:1;font-size:12px;padding:9px 10px}
+.note{font-size:11px;color:var(--muted);margin:8px 0 0;line-height:1.4}
+@media(max-width:780px){article{display:block;padding-top:0}section{position:relative;top:0}main{padding:14px}canvas{height:min(43svh,90vw)}header{padding-bottom:12px}aside{padding:16px}button{padding:9px;font-size:13px}#status{top:6px;font-size:10px}p{margin:7px 0 13px}}
 </style>
 <main>
-<header>◈ ORB FORGE <small>CUERPO / 02</small></header>
+<header>◈ ORB FORGE <small>CUERPO / 02 · <span id="coverage">0% cubierto</span></small></header>
 <article>
 <section>
 <small id="status"></small>
 <canvas aria-label="Orbe orgánico interactivo"></canvas>
 <footer><button id="freeze">Congelar forma</button><button id="spin">Giro automático</button><button id="center">Centrar</button></footer>
-<div id="tools"><button id="turn">Girar</button><button id="grow">+ Grama</button><button id="erase">Borrar grama</button></div>
-<p id="help">Arrastra para girar. Congela la forma y explórala desde otro ángulo.</p>
+<div id="tools"><button id="turn">Girar</button><button id="grow">Pintar grama</button><button id="erase">Borrar grama</button><button id="cover">Cubrir todo el orbe</button></div>
+<p id="help">Clic izquierdo: pintar. Clic derecho sostenido: girar. Rueda: tamaño del pincel.</p>
 </section>
 <aside><div class="row"><h1>Orgánico</h1><button id="reset">Restablecer</button></div>
 <div id="shape"></div><h2>COMPORTAMIENTO</h2><div id="motion"></div>
-<details><summary>Orientación y grama</summary><div id="extra"></div><button id="clear" style="margin-top:14px">Quitar toda la grama</button></details>
+<details open><summary>Grama y pincel</summary><div id="grass"></div><div class="actions"><button id="cover2">Cubrir todo</button><button id="clear">Quitar toda la grama</button></div></details>
+<details open><summary>Colores de grama</summary><div id="colors"></div><p class="note">Cada zona pintada conserva su color. Usa «Cubrir todo» para aplicar el estilo actual a todo el orbe.</p></details>
+<details><summary>Orientación (X · Y · Z)</summary><div id="extra"></div></details>
 </aside></article></main>
 <script>
 'use strict';
@@ -48,15 +53,55 @@ const $=id=>document.getElementById(id),canvas=document.querySelector('canvas');
 const OrganicBody=(()=>{
  const range=(key,label,value,min=0,max=100,step=1,unit='%')=>({key,label,value,min,max,step,unit,type:'range'});
  const select=(key,label,value,options)=>({key,label,value,options,type:'select'});
+ const PALETTES={
+  pradera:['#8ee344','#d4f564','#35bd56','#f3df63','#63d471','#b6ef54'],
+  otono:['#eb9f38','#db5b28','#bd322b','#f5cd64','#c77c28','#e37640'],
+  neon:['#32ffad','#45ddff','#ff47de','#d7ff38','#8f5cff','#44ff78'],
+  coral:['#ff7373','#ffb066','#ff59a4','#ffe085','#ff8866','#5ce6c8'],
+  arcoiris:['#ff5964','#ff9f1c','#ffe74c','#35ff69','#38b6ff','#b565ff']
+ };
  const controls={
- shape:[select('form','Forma','ameba',{ameba:'Ameba',cell:'Célula',drop:'Gota',sym:'Simbionte',spike:'Espinoso'}),
- {type:'color',key:'color',label:'Color del cuerpo',value:'#26b699'},
- range('radius','Radio',78,35,100),range('count','Protuberancias',8,3,20,1,' '),range('length','Extensión',60),range('smooth','Suavidad',54),range('symmetry','Simetría bilateral',0)],
- motion:[select('mode','Movimiento','flow',{flow:'Fluido',pulse:'Latido',wave:'Ondulación',still:'Estático'}),
- range('amplitude','Amplitud',62),range('speed','Velocidad',55,0,150),range('elastic','Elasticidad',60),range('pulse','Pulsación',15,0,120,1,' lpm')],
- extra:[...['X','Y','Z'].map(k=>range(k,'Rotación '+k,0,-180,180,1,'°')),range('brush','Pincel',15,3,35),range('height','Altura de la grama',55,10,100),range('wind','Viento',40)]};
+  shape:[
+   select('form','Forma','ameba',{ameba:'Ameba',cell:'Célula',drop:'Gota',sym:'Simbionte',spike:'Espinoso'}),
+   {type:'color',key:'color',label:'Color del cuerpo',value:'#26b699'},
+   range('radius','Radio',78,35,100),range('count','Protuberancias',8,3,20,1,' '),
+   range('length','Extensión',60),range('smooth','Suavidad',54),range('symmetry','Simetría bilateral',0)
+  ],
+  motion:[
+   select('mode','Movimiento','flow',{flow:'Fluido',pulse:'Latido',wave:'Ondulación',still:'Estático'}),
+   range('amplitude','Amplitud',62),range('speed','Velocidad',55,0,150),
+   range('elastic','Elasticidad',60),range('pulse','Pulsación',15,0,120,1,' lpm')
+  ],
+  grass:[
+   range('brush','Tamaño del pincel (rueda)',15,3,35),
+   range('density','Densidad',75,5,100),
+   range('width','Grosor',55,15,150),
+   range('height','Altura de la grama',55,10,100),
+   range('hvar','Variación de altura',35),
+   range('tilt','Inclinación',35),
+   range('wind','Viento',40),
+   range('base','Base vegetal',80)
+  ],
+  colors:[
+   {type:'color',key:'root',label:'Color de la raíz',value:'#0e5c24'},
+   {type:'color',key:'tip',label:'Color de la punta',value:'#c2f255'},
+   range('grad','Degradado raíz → punta',52),
+   range('jitter','Variación aleatoria de tono',25),
+   select('palette','Paleta multicolor','none',{
+    none:'Dos colores (raíz y punta)',
+    pradera:'Multicolor · Pradera',
+    otono:'Multicolor · Otoño',
+    neon:'Multicolor · Neón',
+    coral:'Multicolor · Coral',
+    arcoiris:'Multicolor · Arcoíris'
+   }),
+   range('lum','Luminosidad',100,40,160)
+  ],
+  extra:[...['X','Y','Z'].map(k=>range(k,'Rotación '+k,0,-180,180,1,'°'))]
+ };
  const defaults=Object.fromEntries(Object.values(controls).flat().map(c=>[c.key,c.value]));
- // Stable surface indices shared by the body, normals and painted roots.
+
+ // Malla esférica con conectividad estable compartida por el cuerpo, normales y raíces.
  function surface(rows=60,cols=104){
   const dirs=[0,1,0],indices=[];
   for(let j=1;j<rows;j++)for(let i=0;i<cols;i++){
@@ -72,14 +117,17 @@ const OrganicBody=(()=>{
   }
   return {dirs:new Float32Array(dirs),indices:new Uint16Array(indices)};
  }
+
+ function sampleLatitude(y,a,t,i){return Math.max(-.995,Math.min(.995,y+.24*a*Math.sin(1.13*t+3*i)))}
+
  function deform(s,t,beat,dirs,p){
-  const {sin,cos,sqrt,abs,max}=Math;
+  const {sin,cos,sqrt,max}=Math;
   const amp=s.amplitude*.01,elastic=s.elastic*.01;
   const k=({ameba:6,cell:12,drop:5,sym:19,spike:48})[s.form]*(1.65-s.smooth*.012);
   const strength=({ameba:.56,cell:.24,drop:.14,sym:.78,spike:.74})[s.form]*s.length*.01;
   const lobes=[];
   for(let i=0;i<s.count;i++){
-   const a=2.399963*i+.3, y=1-2*(i+.5)/s.count;
+   const a=2.399963*i+.3,y=1-2*(i+.5)/s.count;
    const drift=s.mode==='flow'?amp:0;
    const angle=a+drift*.65*sin(t*.83+i*4.1);
    const h=sampleLatitude(y,drift,t,i),rad=sqrt(1-h*h);
@@ -107,81 +155,284 @@ const OrganicBody=(()=>{
    p[i]=x*rr;p[i+1]=y*rr*(s.form==='drop'?1.22:1);p[i+2]=z*rr;
   }
  }
- function sampleLatitude(y,a,t,i){return Math.max(-.995,Math.min(.995,y+.24*a*Math.sin(1.13*t+3*i)))}
- return {controls,defaults,surface,deform};
+
+ const hash=(i,k)=>{
+  let x=Math.imul(i+1,0x9E3779B1)^Math.imul(k+7,0x85EBCA6B);
+  x^=x>>>15;x=Math.imul(x,0x2C1B3C6D);x^=x>>>12;
+  return (x>>>0)/4294967296;
+ };
+ const cellCache=[];
+ function cells(k){
+  if(cellCache[k])return cellCache[k];
+  const c=[];
+  for(let i=0;i<k;i++)for(let j=0;i+j<k;j++){c.push([i,j,0]);if(i+j<k-1)c.push([i,j,1])}
+  return cellCache[k]=c;
+ }
+
+ // Distribución estratificada exacta por área de superficie 3D (elimina calvas y acumulación polar).
+ function scatter(p,indices,target,seed=7){
+  let st=seed>>>0;
+  const rand=()=>{
+   st=(st+0x6D2B79F5)>>>0;
+   let t=Math.imul(st^st>>>15,1|st);
+   t=t+Math.imul(t^t>>>7,61|t)^t;
+   return((t^t>>>14)>>>0)/4294967296;
+  };
+  const T=indices.length/3,area=new Float64Array(T);
+  let total=0;
+  for(let t=0;t<T;t++){
+   const a=indices[3*t]*3,b=indices[3*t+1]*3,c=indices[3*t+2]*3;
+   const x=p[b]-p[a],y=p[b+1]-p[a+1],z=p[b+2]-p[a+2];
+   const u=p[c]-p[a],v=p[c+1]-p[a+1],w=p[c+2]-p[a+2];
+   total+=area[t]=.5*Math.hypot(y*w-z*v,z*u-x*w,x*v-y*u);
+  }
+  const rho=target/(total||1),tri=new Int32Array(target+8),U=new Float32Array(target+8),V=new Float32Array(target+8);
+  let acc=.5,M=0;
+  for(let t=0;t<T;t++){
+   acc+=area[t]*rho;
+   const n=Math.floor(acc);acc-=n;
+   if(!n)continue;
+   const k=Math.ceil(Math.sqrt(n)),list=cells(k).slice();
+   for(let m=0;m<n;m++){
+    const r=m+Math.floor(rand()*(list.length-m));
+    const tmp=list[m];list[m]=list[r];list[r]=tmp;
+    const [i,j,down]=list[m];
+    let a=rand(),b=rand();if(a+b>1){a=1-a;b=1-b}
+    tri[M]=t;U[M]=(down?i+1-a:i+a)/k;V[M]=(down?j+1-b:j+b)/k;M++;
+   }
+  }
+  return {M,tri:tri.subarray(0,M),u:U.subarray(0,M),v:V.subarray(0,M),area:total};
+ }
+
+ const hex=h=>[parseInt(h.slice(1,3),16)/255,parseInt(h.slice(3,5),16)/255,parseInt(h.slice(5,7),16)/255];
+ const clamp01=x=>x<0?0:x>1?1:x;
+ function toHsl([r,g,b]){
+  const mx=Math.max(r,g,b),mn=Math.min(r,g,b),l=(mx+mn)/2,d=mx-mn;
+  if(!d)return [0,0,l];
+  const s=d/(1-Math.abs(2*l-1)),h=mx===r?((g-b)/d+6)%6:mx===g?(b-r)/d+2:(r-g)/d+4;
+  return [h/6,s,l];
+ }
+ function fromHsl(h,s,l){
+  const f=n=>{const k=(n+h*12)%12;return l-s*Math.min(l,1-l)*Math.max(-1,Math.min(k-3,9-k,1))};
+  return [f(0),f(8),f(4)];
+ }
+ function jitterRgb(c,j,h1,h2,h3){
+  if(j<=0)return c;
+  let [h,sa,l]=toHsl(c);
+  h=(h+(h1-.5)*j*.42+1)%1;
+  sa=clamp01(sa+(h2-.5)*j*.46);
+  l=clamp01(l+(h3-.5)*j*.34);
+  return fromHsl(h,sa,l);
+ }
+
+ // Hornea 8 bytes por brizna: [rootR, rootG, rootB, grad, tipR, tipG, tipB, lum].
+ function bake(s,id,out,o){
+  const pal=PALETTES[s.palette],j=s.jitter*.01;
+  const rawTip=pal?hex(pal[Math.floor(hash(id,8)*pal.length)]):hex(s.tip);
+  const rawRoot=hex(s.root);
+  const rootBase=pal?[rawRoot[0]*.72+rawTip[0]*.16,rawRoot[1]*.72+rawTip[1]*.16,rawRoot[2]*.72+rawTip[2]*.16]:rawRoot;
+  const rc=jitterRgb(rootBase,j*.75,hash(id,5),hash(id,6),hash(id,7));
+  const tc=jitterRgb(rawTip,j,hash(id,9),hash(id,10),hash(id,11));
+  out[o]=Math.round(rc[0]*255);out[o+1]=Math.round(rc[1]*255);out[o+2]=Math.round(rc[2]*255);
+  out[o+3]=Math.round(clamp01(s.grad*.01)*255);
+  out[o+4]=Math.round(tc[0]*255);out[o+5]=Math.round(tc[1]*255);out[o+6]=Math.round(tc[2]*255);
+  out[o+7]=Math.round(clamp01(s.lum/200)*255);
+ }
+
+ // Color representativo de la base vegetal y previsualización para la zona actual.
+ function baseColor(s){
+  const pal=PALETTES[s.palette],r=hex(s.root),lum=s.lum*.01;
+  if(!pal)return r.map(v=>Math.min(1.35,v*lum));
+  const avg=[0,0,0];
+  for(const h of pal){const c=hex(h);avg[0]+=c[0];avg[1]+=c[1];avg[2]+=c[2]}
+  return [0,1,2].map(d=>Math.min(1.35,(r[d]*.74+avg[d]/pal.length*.18)*lum));
+ }
+ function previewColors(s){
+  const pal=PALETTES[s.palette],r=hex(s.root),g=clamp01(s.grad*.01),lum=Math.min(1.35,s.lum*.01);
+  if(!pal){
+   const t=hex(s.tip),m=[0,1,2].map(d=>clamp01((r[d]*(1-g*.78)+t[d]*(.22+g*.78))*lum));
+   return [m,m,0];
+  }
+  const c1=hex(pal[0]).map(v=>clamp01(v*lum)),c2=hex(pal[2%pal.length]).map(v=>clamp01(v*lum));
+  return [c1,c2,1];
+ }
+
+ return {controls,defaults,PALETTES,surface,deform,scatter,bake,baseColor,previewColors,hash};
 })();
-const gl=canvas.getContext('webgl',{antialias:true,alpha:true});
+
+const gl=canvas.getContext('webgl',{antialias:true,alpha:true,stencil:true});
 function init(){
  if(!gl)throw Error('Este navegador requiere WebGL para mostrar el orbe.');
- const vs=`
+ const inst=gl.getExtension('ANGLE_instanced_arrays');
+ const deriv=gl.getExtension('OES_standard_derivatives');
+ const hasStencil=!!(gl.getContextAttributes()&&gl.getContextAttributes().stencil);
+
+ const bodyVS=`
  attribute vec3 position,normal,local;
+ attribute vec4 base;
  uniform mat3 rotation;
  uniform vec2 fit;
- uniform float grass,wind,height;
- varying vec3 n,p,q;
+ varying vec3 n,p,q,bp;
+ varying vec4 bs;
  void main(){
-  vec3 v=position;
-  if(grass>.5){
-   vec3 axis=normalize(cross(normal,abs(normal.y)<.95?vec3(0,1,0):vec3(1,0,0)));
-   v+=axis*local.x*.006;
-   v+=local.y*height*(normal*(.065+.11*local.z)+vec3(.028+.023*sin(wind+position.z*8.+local.z),0.,.018));
-  }
-  n=rotation*normal;p=rotation*v;q=local;
+  n=rotation*normal;p=rotation*position;q=local;bp=position;bs=base;
   gl_Position=vec4(p.xy*fit,-p.z*.5,1.);
  }`;
- const fs=`
+
+ const bodyFS=(deriv?'#extension GL_OES_standard_derivatives : enable\n':'')+`
  precision highp float;
- varying vec3 n,p,q;
- uniform float grass;
- uniform vec3 tint;
+ varying vec3 n,p,q,bp;
+ varying vec4 bs;
+ uniform vec3 tint,brushCol,brushCol2;
+ uniform vec4 brush;
+ uniform float overlay,overlayA,erase,baseK,palMode;
  float sq(float a){return a*a;}
  void main(){
-  vec3 N=normalize(n),l=normalize(vec3(-.54,.75,.5));
-  float light=dot(N,l);
-  if(grass>.5){
-   vec3 blade=mix(vec3(.018,.16,.066),mix(vec3(.32,.79,.17),vec3(.83,.98,.35),q.z),q.y);
-   gl_FragColor=vec4(blade*(.64+.41*light),1.);return;
+  vec3 N=n/max(length(n),1e-5),l=normalize(vec3(-.54,.75,.5));
+  if(overlay>.5){
+   if(N.z<-.05)discard;
+   float d=distance(bp,brush.xyz),R=brush.w;
+   if(d>R*1.15)discard;
+   ${deriv
+    ?'float fw=max(fwidth(d),.0014);float ring=1.-smoothstep(.75*fw,2.25*fw,abs(d-R));float fill=1.-smoothstep(R-1.2*fw,R+.8*fw,d);'
+    :'float fw=.0034/max(.26,N.z);float ring=1.-smoothstep(.8*fw,2.3*fw,abs(d-R));float fill=1.-smoothstep(R-fw,R+fw,d);'}
+   vec3 fc=brushCol;
+   if(palMode>.5&&erase<.5){
+    vec3 dv=bp-brush.xyz;
+    fc=mix(brushCol,brushCol2,.5+.5*sin(dv.x*21.-dv.y*19.+dv.z*23.));
+   }
+   vec3 rc=erase>.5?vec3(1.,.17,.14):mix(fc,vec3(1.),.58);
+   if(erase>.5)fc=vec3(1.,.15,.12);
+   float a=max(ring*.96,fill*(erase>.5?.22:.34))*overlayA;
+   if(a<.008)discard;
+   gl_FragColor=vec4(mix(fc,rc,ring),a);
+   return;
   }
+  float light=dot(N,l);
   vec3 r=reflect(vec3(0.,0.,-1.),N);
-  float rim=pow(1.-max(0.,N.z),3.);
+  float cz=clamp(1.-max(0.,N.z),0.,1.);
+  float rim=cz*cz*cz;
   float veins=sin(9.*q.y+3.*sin(4.*q.x+2.*q.z)+sin(8.*q.z));
-  float diffuse=.08+.76*pow(.5+.5*light,2.);
+  float diffuse=.08+.76*sq(max(0.,.5+.5*light));
   vec3 col=tint*diffuse*(.84+.11*veins+.18*length(p));
   col+=tint*.24*max(0.,dot(N,normalize(vec3(.8,-.6,.3))));
   col+=mix(tint,vec3(.67,.92,1.),.35)*rim*(.42+.5*max(0.,N.y));
-  float spot=max(0.,dot(r,l));
+  float spot=max(.0001,dot(r,l));
   float strip=exp(-sq((r.y-.62+.24*r.x)*10.))*smoothstep(.08,.6,-r.x);
   float side=exp(-sq((r.x-.84)*13.))*smoothstep(-.5,.5,r.y);
   col+=vec3(.87,1.,.98)*(.32*pow(spot,9.)+.68*pow(spot,75.)+.58*strip+.32*side);
-  col+=vec3(.32,.54,.8)*pow(max(0.,dot(r,normalize(vec3(.64,-.76,-.25)))),11.)*.65;
+  col+=vec3(.32,.54,.8)*pow(max(.0001,dot(r,normalize(vec3(.64,-.76,-.25)))),11.)*.65;
+  float moss=.9+.1*sin(27.*q.x+19.*q.y)*sin(23.*q.z-17.*q.y);
+  float turf=(.45+.57*(.5+.5*light))*.78*moss;
+  float cov=clamp(bs.a*baseK,0.,1.);
+  col=mix(col,bs.rgb*turf,cov*.96);
   gl_FragColor=vec4(col,1.);
  }`;
- const prog=gl.createProgram();
- for(const [type,src] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){
-  const sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);
-  if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));
-  gl.attachShader(prog,sh);gl.deleteShader(sh);
+
+ // Atributo 0 = blocal (divisor 0) para compatibilidad universal con WebGL1 ANGLE_instanced_arrays.
+ const grassVS=`
+ attribute vec2 blocal;
+ attribute vec3 bpos,bnorm,btan;
+ attribute vec4 rnd,rootC,tipC;
+ uniform mat3 rotation;
+ uniform vec2 fit;
+ uniform float wind,windAmp,height,widthK,tilt,hvar;
+ varying vec3 vn,rc,tc;
+ varying float vt,vg,vl;
+ void main(){
+  vec3 N=bnorm/max(length(bnorm),1e-5);
+  vec3 T1=btan-N*dot(N,btan);
+  float tl=length(T1);
+  T1=tl>1e-5?T1/tl:normalize(cross(N,abs(N.y)<.9?vec3(0.,1.,0.):vec3(1.,0.,0.)));
+  vec3 T2=cross(N,T1);
+  float ang=rnd.y*6.2831853;
+  vec3 lean=T1*cos(ang)+T2*sin(ang);
+  vec3 side=T2*cos(ang)-T1*sin(ang);
+  float s=blocal.y;
+  float h=height*mix(1.,.28+1.36*rnd.w,hvar);
+  float bend=mix(.14,.94,tilt)*(.55+.65*rnd.z);
+  float gust=windAmp*sin(wind+bpos.x*5.5+bpos.z*7.5+rnd.x*6.283);
+  float sway=windAmp*.55*cos(wind*.73+bpos.y*6.+rnd.y*6.283);
+  vec3 wv=T1*gust+T2*sway;
+  vec3 curve=N*(s*(1.-.38*bend*s))+lean*(bend*s*s*.88)+wv*(s*s);
+  vec3 p=rotation*(bpos+curve*h);
+  vec3 rSide=rotation*side;
+  vec3 rDir=rotation*normalize(N*(1.-.76*bend*s)+lean*(1.76*bend*s)+wv*(2.*s));
+  vec2 perp=vec2(-rDir.y,rDir.x);
+  float pl=length(perp);
+  perp=pl>1e-4?perp/pl:vec2(1.,0.);
+  if(dot(rSide.xy,perp)<0.)perp=-perp;
+  rSide.xy=mix(rSide.xy,perp,.42);
+  p+=rSide*(blocal.x*widthK*(.86+.28*rnd.x));
+  vn=rotation*normalize(N+lean*(bend*s*.8)-side*(blocal.x*.3));
+  vt=s;rc=rootC.rgb;tc=tipC.rgb;
+  vg=exp((.5-rootC.a)*2.5);
+  vl=tipC.a*2.;
+  gl_Position=vec4(p.xy*fit,-p.z*.5,1.);
+ }`;
+
+ const grassFS=`
+ precision highp float;
+ varying vec3 vn,rc,tc;
+ varying float vt,vg,vl;
+ void main(){
+  vec3 N=vn/max(length(vn),1e-5),l=normalize(vec3(-.54,.75,.5));
+  float d=.5+.5*dot(N,l);
+  vec3 base=mix(rc,tc,pow(clamp(vt,.0001,1.),vg));
+  float shade=(.46+.58*d)*(.76+.28*vt);
+  vec3 col=base*shade*vl+base*max(0.,vl-1.)*.22*vt;
+  gl_FragColor=vec4(col,1.);
+ }`;
+
+ function program(vs,fs,names){
+  const prog=gl.createProgram();
+  for(const [type,src] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){
+   const sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);
+   if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));
+   gl.attachShader(prog,sh);gl.deleteShader(sh);
+  }
+  names.forEach((a,i)=>gl.bindAttribLocation(prog,i,a));
+  gl.linkProgram(prog);
+  if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));
+  return prog;
  }
- gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));
- gl.useProgram(prog);gl.enable(gl.DEPTH_TEST);
- const uniform=k=>gl.getUniformLocation(prog,k);
- const U=Object.fromEntries(['rotation','fit','grass','wind','height','tint'].map(k=>[k,uniform(k)]));
- const attrs=['position','normal','local'].map(k=>gl.getAttribLocation(prog,k));
- const {dirs,indices}=OrganicBody.surface(),p=new Float32Array(dirs.length),n=new Float32Array(p.length);
- const painted=new Uint8Array(indices.length/3),blades=new Float32Array(painted.length*27);
- let paintedCount=0;
- function buffer(array,target=gl.ARRAY_BUFFER){
-  const b=gl.createBuffer();gl.bindBuffer(target,b);gl.bufferData(target,array,gl.STATIC_DRAW);return b;
+
+ const body=program(bodyVS,bodyFS,['position','normal','local','base']);
+ const blade=program(grassVS,grassFS,['blocal','bpos','bnorm','btan','rnd','rootC','tipC']);
+ const locs=(prog,names)=>Object.fromEntries(names.map(k=>[k,gl.getUniformLocation(prog,k)]));
+ const UB=locs(body,['rotation','fit','tint','brushCol','brushCol2','brush','overlay','overlayA','erase','baseK','palMode']);
+ const UG=locs(blade,['rotation','fit','wind','windAmp','height','widthK','tilt','hvar']);
+ gl.enable(gl.DEPTH_TEST);
+
+ const {dirs,indices}=OrganicBody.surface(),V=dirs.length/3;
+ const p=new Float32Array(dirs.length),n=new Float32Array(p.length),baseData=new Float32Array(V*4);
+ function buffer(array,target=gl.ARRAY_BUFFER,usage=gl.STATIC_DRAW){
+  const b=gl.createBuffer();gl.bindBuffer(target,b);gl.bufferData(target,array,usage);return b;
  }
- const pos=buffer(p),norm=buffer(n),coord=buffer(dirs),blade=buffer(0);buffer(indices,gl.ELEMENT_ARRAY_BUFFER);
- function attr(i,b,stride=0,offset=0){
-  gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.enableVertexAttribArray(attrs[i]);gl.vertexAttribPointer(attrs[i],3,gl.FLOAT,false,stride,offset);
- }
+ const pos=buffer(p,gl.ARRAY_BUFFER,gl.DYNAMIC_DRAW),norm=buffer(n,gl.ARRAY_BUFFER,gl.DYNAMIC_DRAW);
+ const coord=buffer(dirs),baseBuf=buffer(baseData,gl.ARRAY_BUFFER,gl.DYNAMIC_DRAW);
+ buffer(indices,gl.ELEMENT_ARRAY_BUFFER);
+ // Brizna curvada de 5 vértices (TRIANGLE_STRIP = 3 triángulos suaves por instancia).
+ const bladeVerts=new Float32Array([-1,0, 1,0, -.58,.5, .58,.5, 0,1]);
+ const bladeShape=buffer(bladeVerts);
+ const dynBuf=gl.createBuffer(),statBuf=gl.createBuffer(),fallBuf=inst?null:gl.createBuffer();
+
+ const MAX_SITES=32000;
+ let sites=null,painted,cols,act,actCount=0,dyn,stat8,stat32,regionCount=0,globalCover=false;
+ // Respaldo sin ANGLE_instanced_arrays (9 vértices por brizna en 3 triángulos).
+ let fallF32=null,fallU8=null;
+
+ const isCoarse=()=>matchMedia('(pointer:coarse)').matches;
+ let s={...OrganicBody.defaults},t=0,beat=0,wind=0,paused=false,spin=false,tool=isCoarse()?'turn':'grow';
+ let drag=false,last,frame,dirty=true,rot=null,lastS=null,hoverXY=null,hover=null,lastPtr='mouse';
+ let mat=new Float32Array(9),fx=1,fy=1;
+
  function normals(){
   n.fill(0);
   for(let i=0;i<indices.length;i+=3){
    const a=3*indices[i],b=3*indices[i+1],c=3*indices[i+2];
-   const x=p[b]-p[a],y=p[b+1]-p[a+1],z=p[b+2]-p[a+2],u=p[c]-p[a],v=p[c+1]-p[a+1],w=p[c+2]-p[a+2];
+   const x=p[b]-p[a],y=p[b+1]-p[a+1],z=p[b+2]-p[a+2];
+   const u=p[c]-p[a],v=p[c+1]-p[a+1],w=p[c+2]-p[a+2];
    const X=y*w-z*v,Y=z*u-x*w,Z=x*v-y*u;
    for(let j=i;j<i+3;j++){const k=3*indices[j];n[k]+=X;n[k+1]+=Y;n[k+2]+=Z}
   }
@@ -189,88 +440,372 @@ function init(){
    const k=1/(Math.hypot(n[i],n[i+1],n[i+2])||1);n[i]*=k;n[i+1]*=k;n[i+2]*=k;
   }
  }
- let s={...OrganicBody.defaults},t=0,beat=0,wind=0,paused=false,spin=false,tool='turn',drag,last,frame,dirty=true;
- let mat,fx,fy;
  function rotation(){
   const [a,b,c]=[s.X,s.Y,s.Z].map(v=>v*Math.PI/180);
   const x=Math.cos(a),y=Math.cos(b),z=Math.cos(c),u=Math.sin(a),v=Math.sin(b),w=Math.sin(c);
   return new Float32Array([z*y,w*y,-v,z*v*u-w*x,w*v*u+z*x,y*u,z*v*x+w*u,w*v*x-z*u,y*x]);
  }
- function grass(){
-  let k=0;
-  for(let i=0;i<painted.length;i++)if(painted[i]){
-   const a=indices[i*3]*3,b=indices[i*3+1]*3,c=indices[i*3+2]*3;
-   const seed=(i*.61803399)%1;
-   for(let j=0;j<3;j++){
-    for(let d=0;d<3;d++)blades[k++]=(p[a+d]+p[b+d]+p[c+d])/3;
-    for(let d=0;d<3;d++)blades[k++]=n[a+d];
-    blades[k++]=j===0?-1:j===1?1:0;blades[k++]=j===2?1:0;blades[k++]=seed;
-   }
-  }
-  gl.bindBuffer(gl.ARRAY_BUFFER,blade);gl.bufferData(gl.ARRAY_BUFFER,blades.subarray(0,k),gl.DYNAMIC_DRAW);
- }
- function draw(){
-  const w=canvas.clientWidth,h=canvas.clientHeight,d=Math.min(devicePixelRatio,2,Math.sqrt(1100000/Math.max(w*h,1)));
-  const W=Math.max(1,Math.round(w*d)),H=Math.max(1,Math.round(h*d));
-  if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H}
-  gl.viewport(0,0,W,H);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+ const brushR=()=>s.brush*.0118;
+
+ function ensureSites(force=false){
+  if(sites&&regionCount>0&&!force)return;
   if(dirty){
    OrganicBody.deform(s,t,beat,dirs,p);normals();
    gl.bindBuffer(gl.ARRAY_BUFFER,pos);gl.bufferSubData(gl.ARRAY_BUFFER,0,p);
    gl.bindBuffer(gl.ARRAY_BUFFER,norm);gl.bufferSubData(gl.ARRAY_BUFFER,0,n);
-   if(paintedCount)grass();dirty=false;
+   dirty=false;
+  }
+  sites=OrganicBody.scatter(p,indices,MAX_SITES,7);
+  const M=sites.M;
+  painted=new Uint8Array(M);cols=new Uint8Array(M*8);act=new Int32Array(M);
+  actCount=0;regionCount=0;
+  if(inst){
+   dyn=new Float32Array(M*9);stat8=new Uint8Array(M*24);stat32=new Float32Array(stat8.buffer);
+   gl.bindBuffer(gl.ARRAY_BUFFER,dynBuf);gl.bufferData(gl.ARRAY_BUFFER,dyn.byteLength,gl.DYNAMIC_DRAW);
+   gl.bindBuffer(gl.ARRAY_BUFFER,statBuf);gl.bufferData(gl.ARRAY_BUFFER,stat8.byteLength,gl.DYNAMIC_DRAW);
+  }else{
+   fallU8=new Uint8Array(M*9*68);fallF32=new Float32Array(fallU8.buffer);
+   gl.bindBuffer(gl.ARRAY_BUFFER,fallBuf);gl.bufferData(gl.ARRAY_BUFFER,fallU8.byteLength,gl.DYNAMIC_DRAW);
+  }
+ }
+
+ const stripIdx=[0,1,2, 2,1,3, 2,3,4];
+ function updateDyn(){
+  if(!actCount)return;
+  if(inst){
+   let k=0;
+   for(let i=0;i<actCount;i++){
+    const id=act[i],t3=sites.tri[id]*3;
+    const a=indices[t3]*3,b=indices[t3+1]*3,c=indices[t3+2]*3;
+    const u=sites.u[id],v=sites.v[id],w=1-u-v;
+    dyn[k++]=w*p[a]+u*p[b]+v*p[c];
+    dyn[k++]=w*p[a+1]+u*p[b+1]+v*p[c+1];
+    dyn[k++]=w*p[a+2]+u*p[b+2]+v*p[c+2];
+    dyn[k++]=w*n[a]+u*n[b]+v*n[c];
+    dyn[k++]=w*n[a+1]+u*n[b+1]+v*n[c+1];
+    dyn[k++]=w*n[a+2]+u*n[b+2]+v*n[c+2];
+    dyn[k++]=p[b]-p[a];dyn[k++]=p[b+1]-p[a+1];dyn[k++]=p[b+2]-p[a+2];
+   }
+   gl.bindBuffer(gl.ARRAY_BUFFER,dynBuf);
+   gl.bufferSubData(gl.ARRAY_BUFFER,0,dyn.subarray(0,k));
+  }else{
+   for(let i=0;i<actCount;i++){
+    const id=act[i],t3=sites.tri[id]*3;
+    const a=indices[t3]*3,b=indices[t3+1]*3,c=indices[t3+2]*3;
+    const u=sites.u[id],v=sites.v[id],w=1-u-v;
+    const px=w*p[a]+u*p[b]+v*p[c],py=w*p[a+1]+u*p[b+1]+v*p[c+1],pz=w*p[a+2]+u*p[b+2]+v*p[c+2];
+    const nx=w*n[a]+u*n[b]+v*n[c],ny=w*n[a+1]+u*n[b+1]+v*n[c+1],nz=w*n[a+2]+u*n[b+2]+v*n[c+2];
+    const tx=p[b]-p[a],ty=p[b+1]-p[a+1],tz=p[b+2]-p[a+2];
+    for(let q=0;q<9;q++){
+     const o=(i*9+q)*17;
+     fallF32[o+2]=px;fallF32[o+3]=py;fallF32[o+4]=pz;
+     fallF32[o+5]=nx;fallF32[o+6]=ny;fallF32[o+7]=nz;
+     fallF32[o+8]=tx;fallF32[o+9]=ty;fallF32[o+10]=tz;
+    }
+   }
+   gl.bindBuffer(gl.ARRAY_BUFFER,fallBuf);
+   gl.bufferSubData(gl.ARRAY_BUFFER,0,fallU8.subarray(0,actCount*9*68));
+  }
+ }
+
+ function rebuild(){
+  if(!sites)return;
+  const M=sites.M,dens=s.density*.01;
+  regionCount=0;actCount=0;
+  for(let i=0;i<M;i++)if(painted[i]){
+   regionCount++;
+   if(OrganicBody.hash(i,4)<dens)act[actCount++]=i;
+  }
+  if(inst){
+   for(let i=0;i<actCount;i++){
+    const id=act[i];
+    for(let k=0;k<4;k++)stat32[i*6+k]=OrganicBody.hash(id,k);
+    stat8.set(cols.subarray(id*8,id*8+8),i*24+16);
+   }
+   if(actCount){
+    gl.bindBuffer(gl.ARRAY_BUFFER,statBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER,0,stat8.subarray(0,actCount*24));
+   }
+  }else{
+   for(let i=0;i<actCount;i++){
+    const id=act[i];
+    for(let q=0;q<9;q++){
+     const sv=stripIdx[q],o=(i*9+q)*17;
+     fallF32[o]=bladeVerts[sv*2];fallF32[o+1]=bladeVerts[sv*2+1];
+     for(let k=0;k<4;k++)fallF32[o+11+k]=OrganicBody.hash(id,k);
+     fallU8.set(cols.subarray(id*8,id*8+8),(i*9+q)*68+60);
+    }
+   }
+  }
+  updateDyn();
+ }
+
+ function coveredText(){
+  if(!sites||!sites.M||!regionCount)return '0%';
+  if(regionCount>=sites.M)return '100%';
+  return Math.max(1,Math.min(99,Math.round(100*regionCount/sites.M)))+'%';
+ }
+ function status(){
+  const pct=coveredText()+' cubierto';
+  $('status').textContent=(paused?'◆ FORMA CONGELADA':'● VISTA 3D')+' · '+pct.toUpperCase();
+  $('coverage').textContent=pct;
+ }
+
+ function setupAttrs(count,divisors){
+  for(let i=0;i<7;i++){
+   if(i<count)gl.enableVertexAttribArray(i);else gl.disableVertexAttribArray(i);
+   if(inst)inst.vertexAttribDivisorANGLE(i,divisors?divisors[i]||0:0);
+  }
+ }
+ const tintOf=()=>[parseInt(s.color.slice(1,3),16)/255,parseInt(s.color.slice(3,5),16)/255,parseInt(s.color.slice(5,7),16)/255];
+
+ function bindBody(){
+  gl.useProgram(body);setupAttrs(4,null);
+  gl.bindBuffer(gl.ARRAY_BUFFER,pos);gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);
+  gl.bindBuffer(gl.ARRAY_BUFFER,norm);gl.vertexAttribPointer(1,3,gl.FLOAT,false,0,0);
+  gl.bindBuffer(gl.ARRAY_BUFFER,coord);gl.vertexAttribPointer(2,3,gl.FLOAT,false,0,0);
+  gl.bindBuffer(gl.ARRAY_BUFFER,baseBuf);gl.vertexAttribPointer(3,4,gl.FLOAT,false,0,0);
+  gl.uniformMatrix3fv(UB.rotation,false,mat);gl.uniform2f(UB.fit,fx,fy);
+ }
+
+ function drawOverlay(alphaScale){
+  const [c1,c2,pm]=OrganicBody.previewColors(s);
+  gl.uniform1f(UB.overlay,1);gl.uniform1f(UB.overlayA,alphaScale);
+  gl.uniform1f(UB.erase,tool==='erase'?1:0);gl.uniform1f(UB.palMode,pm);
+  gl.uniform4f(UB.brush,hover[0],hover[1],hover[2],brushR());
+  gl.uniform3fv(UB.brushCol,c1);gl.uniform3fv(UB.brushCol2,c2);
+  gl.enable(gl.BLEND);
+  gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE);
+  gl.drawElements(gl.TRIANGLES,indices.length,gl.UNSIGNED_SHORT,0);
+  gl.disable(gl.BLEND);
+ }
+
+ function draw(){
+  const w=canvas.clientWidth,h=canvas.clientHeight,d=Math.min(devicePixelRatio||1,2,Math.sqrt(1100000/Math.max(w*h,1)));
+  const W=Math.max(1,Math.round(w*d)),H=Math.max(1,Math.round(h*d));
+  if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H}
+  gl.viewport(0,0,W,H);
+  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT|(hasStencil?gl.STENCIL_BUFFER_BIT:0));
+  if(dirty){
+   OrganicBody.deform(s,t,beat,dirs,p);normals();
+   gl.bindBuffer(gl.ARRAY_BUFFER,pos);gl.bufferSubData(gl.ARRAY_BUFFER,0,p);
+   gl.bindBuffer(gl.ARRAY_BUFFER,norm);gl.bufferSubData(gl.ARRAY_BUFFER,0,n);
+   updateDyn();dirty=false;
   }
   const size=Math.min(W,H)*(s.form==='drop'?.88:.99);
   fx=size/W;fy=size/H;mat=rotation();
-  gl.uniformMatrix3fv(U.rotation,false,mat);gl.uniform2f(U.fit,fx,fy);
-  gl.uniform3fv(U.tint,s.color.slice(1).match(/../g).map(x=>parseInt(x,16)/255));
-  gl.uniform1f(U.grass,0);attr(0,pos);attr(1,norm);attr(2,coord);
+  if(hoverXY&&tool!=='turn'&&!drag)hover=pickAt(hoverXY[0],hoverXY[1]);
+
+  // 1) Cuerpo orgánico + base vegetal
+  bindBody();
+  gl.uniform3fv(UB.tint,tintOf());gl.uniform1f(UB.baseK,s.base*.01);gl.uniform1f(UB.overlay,0);
   gl.drawElements(gl.TRIANGLES,indices.length,gl.UNSIGNED_SHORT,0);
-  if(paintedCount){
-   gl.uniform1f(U.grass,1);gl.uniform1f(U.wind,wind);gl.uniform1f(U.height,s.height/72);
-   for(let i=0;i<3;i++)attr(i,blade,36,i*12);
-   gl.drawArrays(gl.TRIANGLES,0,paintedCount*3);
+
+  // 2) Previsualización exacta en superficie 3D (marca stencil antes de la grama para respetar oclusión de lóbulos)
+  const showBrush=!!(hover&&tool!=='turn');
+  if(showBrush){
+   gl.depthFunc(gl.LEQUAL);gl.depthMask(false);
+   if(hasStencil&&actCount){
+    gl.enable(gl.STENCIL_TEST);
+    gl.stencilFunc(gl.ALWAYS,1,0xff);
+    gl.stencilOp(gl.KEEP,gl.KEEP,gl.REPLACE);
+   }
+   drawOverlay(actCount&&hasStencil?.45:1);
+   if(hasStencil&&actCount)gl.disable(gl.STENCIL_TEST);
+   gl.depthMask(true);gl.depthFunc(gl.LESS);
+  }
+
+  // 3) Briznas de grama curvadas
+  if(actCount){
+   gl.useProgram(blade);
+   gl.uniformMatrix3fv(UG.rotation,false,mat);gl.uniform2f(UG.fit,fx,fy);
+   gl.uniform1f(UG.wind,wind);gl.uniform1f(UG.windAmp,s.wind*.00065);
+   gl.uniform1f(UG.height,.022+s.height*.0017);gl.uniform1f(UG.widthK,.0155*s.width*.01);
+   gl.uniform1f(UG.tilt,s.tilt*.01);gl.uniform1f(UG.hvar,s.hvar*.01);
+   if(inst){
+    setupAttrs(7,[0,1,1,1,1,1,1]);
+    gl.bindBuffer(gl.ARRAY_BUFFER,bladeShape);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+    gl.bindBuffer(gl.ARRAY_BUFFER,dynBuf);
+    gl.vertexAttribPointer(1,3,gl.FLOAT,false,36,0);
+    gl.vertexAttribPointer(2,3,gl.FLOAT,false,36,12);
+    gl.vertexAttribPointer(3,3,gl.FLOAT,false,36,24);
+    gl.bindBuffer(gl.ARRAY_BUFFER,statBuf);
+    gl.vertexAttribPointer(4,4,gl.FLOAT,false,24,0);
+    gl.vertexAttribPointer(5,4,gl.UNSIGNED_BYTE,true,24,16);
+    gl.vertexAttribPointer(6,4,gl.UNSIGNED_BYTE,true,24,20);
+    inst.drawArraysInstancedANGLE(gl.TRIANGLE_STRIP,0,5,actCount);
+    setupAttrs(0,null);
+   }else{
+    setupAttrs(7,null);
+    gl.bindBuffer(gl.ARRAY_BUFFER,fallBuf);
+    gl.vertexAttribPointer(0,2,gl.FLOAT,false,68,0);
+    gl.vertexAttribPointer(1,3,gl.FLOAT,false,68,8);
+    gl.vertexAttribPointer(2,3,gl.FLOAT,false,68,20);
+    gl.vertexAttribPointer(3,3,gl.FLOAT,false,68,32);
+    gl.vertexAttribPointer(4,4,gl.FLOAT,false,68,44);
+    gl.vertexAttribPointer(5,4,gl.UNSIGNED_BYTE,true,68,60);
+    gl.vertexAttribPointer(6,4,gl.UNSIGNED_BYTE,true,68,64);
+    gl.drawArrays(gl.TRIANGLES,0,actCount*9);
+   }
+  }
+
+  // 4) Realce del contorno del pincel sobre la grama visible usando la máscara stencil de la superficie 3D
+  if(showBrush&&actCount){
+   bindBody();
+   if(hasStencil){
+    gl.disable(gl.DEPTH_TEST);
+    gl.enable(gl.STENCIL_TEST);
+    gl.stencilFunc(gl.EQUAL,1,0xff);
+    gl.stencilOp(gl.KEEP,gl.KEEP,gl.KEEP);
+    drawOverlay(.86);
+    gl.disable(gl.STENCIL_TEST);
+    gl.enable(gl.DEPTH_TEST);
+   }
   }
  }
- // Pick the closest visible triangle, then paint in undeformed surface coordinates.
- function paint(e){
-  const rect=canvas.getBoundingClientRect(),x=(2*(e.clientX-rect.left)/rect.width-1)/fx,y=(1-2*(e.clientY-rect.top)/rect.height)/fy;
-  const view=new Float32Array(p.length);
-  for(let i=0;i<p.length;i+=3)for(let j=0;j<3;j++)view[i+j]=mat[j]*p[i]+mat[j+3]*p[i+1]+mat[j+6]*p[i+2];
-  let best=-Infinity,hit;
+
+ // Intersección rayo-malla ortográfica exacta en espacio del cuerpo.
+ function pickAt(cx,cy){
+  const r=canvas.getBoundingClientRect();
+  if(!r.width||!r.height)return null;
+  const x=(2*(cx-r.left)/r.width-1)/fx,y=(1-2*(cy-r.top)/r.height)/fy,m=mat;
+  const ox=m[0]*x+m[1]*y,oy=m[3]*x+m[4]*y,oz=m[6]*x+m[7]*y,dx=m[2],dy=m[5],dz=m[8];
+  let best=-Infinity,bx=0,by=0,bz=0;
   for(let i=0;i<indices.length;i+=3){
    const a=indices[i]*3,b=indices[i+1]*3,c=indices[i+2]*3;
-   const X=x-view[a],Y=y-view[a+1],u=view[b]-view[a],v=view[b+1]-view[a+1],r=view[c]-view[a],w=view[c+1]-view[a+1];
-   const det=u*w-v*r;if(det<1e-10)continue;
-   const B=(X*w-Y*r)/det,C=(Y*u-X*v)/det,A=1-B-C;
-   if(Math.min(A,B,C)<-1e-6)continue;
-   const z=A*view[a+2]+B*view[b+2]+C*view[c+2];
-   if(z>best){best=z;hit=[0,1,2].map(j=>dirs[a+j]*A+dirs[b+j]*B+dirs[c+j]*C)}
+   const e1x=p[b]-p[a],e1y=p[b+1]-p[a+1],e1z=p[b+2]-p[a+2];
+   const e2x=p[c]-p[a],e2y=p[c+1]-p[a+1],e2z=p[c+2]-p[a+2];
+   const hx=dy*e2z-dz*e2y,hy=dz*e2x-dx*e2z,hz=dx*e2y-dy*e2x,det=e1x*hx+e1y*hy+e1z*hz;
+   if(det>-1e-12&&det<1e-12)continue;
+   const f=1/det,sx=ox-p[a],sy=oy-p[a+1],sz=oz-p[a+2],u=f*(sx*hx+sy*hy+sz*hz);
+   if(u<0||u>1)continue;
+   const qx=sy*e1z-sz*e1y,qy=sz*e1x-sx*e1z,qz=sx*e1y-sy*e1x,v=f*(dx*qx+dy*qy+dz*qz);
+   if(v<0||u+v>1)continue;
+   const tt=f*(e2x*qx+e2y*qy+e2z*qz);
+   if(tt>best){best=tt;bx=p[a]+u*e1x+v*e2x;by=p[a+1]+u*e1y+v*e2y;bz=p[a+2]+u*e1z+v*e2z}
   }
-  if(!hit)return;
-  const limit=3*Math.cos(s.brush*.014)*Math.hypot(...hit);
-  for(let i=0;i<indices.length;i+=3){
-   let score=0;
-   for(let j=i;j<i+3;j++){
-    const k=3*indices[j];score+=dirs[k]*hit[0]+dirs[k+1]*hit[1]+dirs[k+2]*hit[2];
-   }
-   if(score>limit){
-    const value=Number(tool==='grow');paintedCount+=value-painted[i/3];painted[i/3]=value;
-   }
-  }
-  if(paintedCount)grass();draw();
+  return best===-Infinity?null:[bx,by,bz];
  }
+
+ // Pinta o borra sitios de grama y base vegetal dentro de la esfera 3D exacta del pincel.
+ function apply(centers,mode){
+  if(mode==='grow')ensureSites();else if(!sites||!regionCount)return;
+  globalCover=false;
+  const M=sites.M,R=brushR(),R2=R*R,Rf=R*1.08,Rf2=Rf*Rf;
+  const m2=mat[2],m5=mat[5],m8=mat[8];
+  let x0=1e9,y0=1e9,z0=1e9,x1=-1e9,y1=-1e9,z1=-1e9;
+  for(const q of centers){
+   if(q[0]<x0)x0=q[0];if(q[1]<y0)y0=q[1];if(q[2]<z0)z0=q[2];
+   if(q[0]>x1)x1=q[0];if(q[1]>y1)y1=q[1];if(q[2]>z1)z1=q[2];
+  }
+  x0-=Rf;y0-=Rf;z0-=Rf;x1+=Rf;y1+=Rf;z1+=Rf;
+
+  let changed=false;
+  for(let i=0;i<M;i++){
+   const t3=sites.tri[i]*3,a=indices[t3]*3,b=indices[t3+1]*3,c=indices[t3+2]*3;
+   const u=sites.u[i],v=sites.v[i],w=1-u-v;
+   const x=w*p[a]+u*p[b]+v*p[c];if(x<x0||x>x1)continue;
+   const y=w*p[a+1]+u*p[b+1]+v*p[c+1];if(y<y0||y>y1)continue;
+   const z=w*p[a+2]+u*p[b+2]+v*p[c+2];if(z<z0||z>z1)continue;
+   const nx=w*n[a]+u*n[b]+v*n[c],ny=w*n[a+1]+u*n[b+1]+v*n[c+1],nz=w*n[a+2]+u*n[b+2]+v*n[c+2];
+   if(m2*nx+m5*ny+m8*nz<-.06)continue;
+   let hit=false;
+   for(let j=0;j<centers.length;j++){
+    const q=centers[j],dx=x-q[0],dy=y-q[1],dz=z-q[2];
+    if(dx*dx+dy*dy+dz*dz<=R2){hit=true;break}
+   }
+   if(!hit)continue;
+   if(mode==='erase'){
+    if(painted[i]){painted[i]=0;changed=true}
+   }else{
+    painted[i]=1;
+    OrganicBody.bake(s,i,cols,i*8);
+    changed=true;
+   }
+  }
+
+  // Base vegetal directa por vértice (cubre polos al 100% y suaviza bordes de cada zona).
+  const bc=OrganicBody.baseColor(s);
+  let vChanged=false;
+  for(let vi=0;vi<V;vi++){
+   const k=vi*3,x=p[k],y=p[k+1],z=p[k+2];
+   if(x<x0||x>x1||y<y0||y>y1||z<z0||z>z1)continue;
+   if(m2*n[k]+m5*n[k+1]+m8*n[k+2]<-.06)continue;
+   let bestD2=1e9;
+   for(let j=0;j<centers.length;j++){
+    const q=centers[j],dx=x-q[0],dy=y-q[1],dz=z-q[2],d2=dx*dx+dy*dy+dz*dz;
+    if(d2<bestD2)bestD2=d2;
+   }
+   if(bestD2>Rf2)continue;
+   const d=Math.sqrt(bestD2),w=d<=R*.82?1:Math.max(0,1-(d-R*.82)/(Rf-R*.82));
+   const o=vi*4,oldA=baseData[o+3];
+   if(mode==='erase'){
+    const na=oldA*(1-w);
+    if(na!==oldA){baseData[o+3]=na<.02?0:na;vChanged=true}
+   }else if(w>0){
+    const na=Math.max(oldA,w),blend=oldA<.01?1:w;
+    baseData[o]=baseData[o]*(1-blend)+bc[0]*blend;
+    baseData[o+1]=baseData[o+1]*(1-blend)+bc[1]*blend;
+    baseData[o+2]=baseData[o+2]*(1-blend)+bc[2]*blend;
+    baseData[o+3]=na;
+    vChanged=true;
+   }
+  }
+  if(vChanged){gl.bindBuffer(gl.ARRAY_BUFFER,baseBuf);gl.bufferSubData(gl.ARRAY_BUFFER,0,baseData)}
+  if(changed){rebuild();status()}
+ }
+
+ function coverAll(reScatter=false){
+  dirty=true;
+  ensureSites(reScatter||!sites);
+  globalCover=true;
+  for(let i=0;i<sites.M;i++){
+   painted[i]=1;
+   OrganicBody.bake(s,i,cols,i*8);
+  }
+  const bc=OrganicBody.baseColor(s);
+  for(let vi=0;vi<V;vi++){
+   const o=vi*4;
+   baseData[o]=bc[0];baseData[o+1]=bc[1];baseData[o+2]=bc[2];baseData[o+3]=1;
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER,baseBuf);gl.bufferSubData(gl.ARRAY_BUFFER,0,baseData);
+  rebuild();status();draw();
+ }
+
+ function clearAll(){
+  globalCover=false;
+  baseData.fill(0);
+  gl.bindBuffer(gl.ARRAY_BUFFER,baseBuf);gl.bufferSubData(gl.ARRAY_BUFFER,0,baseData);
+  if(sites){painted.fill(0);rebuild()}
+  status();
+ }
+
+ function stroke(e){
+  let list=[[e.clientX,e.clientY]];
+  if(lastS){
+   const dx=e.clientX-lastS[0],dy=e.clientY-lastS[1],rpx=brushR()*fx*Math.max(1,canvas.clientWidth)/2;
+   const k=Math.min(14,Math.max(1,Math.ceil(Math.hypot(dx,dy)/Math.max(2,rpx*.45))));
+   list=[];for(let i=1;i<=k;i++)list.push([lastS[0]+dx*i/k,lastS[1]+dy*i/k]);
+  }
+  lastS=[e.clientX,e.clientY];
+  const centers=[];
+  for(let i=0;i<list.length;i++){const h=pickAt(list[i][0],list[i][1]);if(h)centers.push(h)}
+  hover=pickAt(e.clientX,e.clientY);
+  if(centers.length)apply(centers,tool);
+ }
+
  const wrap=x=>((x+180)%360+360)%360-180;
  function tick(now){
   const dt=Math.min(.05,(now-(last??now))/1000);last=now;
   if(!paused&&!drag){
-   t+=dt*s.speed*.023;beat+=dt*s.pulse*Math.PI/30;wind+=dt*s.wind*.05;
+   t+=dt*s.speed*.023;beat+=dt*s.pulse*Math.PI/30;wind+=dt*(.4+s.wind*.065);
    dirty=s.mode!=='still'&&s.amplitude>0&&(s.mode==='pulse'?s.pulse:s.speed)>0;
   }
   if(spin&&!drag){s.Y=wrap(s.Y+dt*15);sync('Y')}
   draw();
-  if(spin||(!paused&&(dirty||paintedCount&&s.wind)))frame=requestAnimationFrame(tick);
+  if(spin||(!paused&&(dirty||(actCount&&s.wind>0))))frame=requestAnimationFrame(tick);
  }
+
  function refresh(){
   for(const key of ['pulse','speed','elastic','amplitude']){
    const show=key==='pulse'?s.mode==='pulse':key==='amplitude'?s.mode!=='still':['wave','flow'].includes(s.mode);
@@ -278,54 +813,126 @@ function init(){
   }
   cancelAnimationFrame(frame);last=undefined;dirty=true;draw();
   if(!document.hidden&&!drag)frame=requestAnimationFrame(tick);
-  $('status').textContent=paused?'◆ FORMA CONGELADA':'● VISTA 3D';
+  status();
   $('freeze').textContent=paused?'Reanudar':'Congelar forma';
-  $('freeze').setAttribute('aria-pressed',paused);$('spin').setAttribute('aria-pressed',spin);
+  $('freeze').setAttribute('aria-pressed',paused);
+  $('spin').setAttribute('aria-pressed',spin);
  }
+
  const all=Object.values(OrganicBody.controls).flat();
+ const shapeKeys=new Set(['form','radius','count','length','smooth','symmetry']);
  function sync(key){
   const c=all.find(c=>c.key===key),input=$(key);
   input.value=c.type==='range'?Math.round(s[key]):s[key];
-  if(c.type==='range')input.previousSibling.value=input.value+c.unit;
+  if(c.type==='range'&&input.previousSibling)input.previousSibling.value=input.value+c.unit;
  }
+
  for(const [group,list] of Object.entries(OrganicBody.controls))for(const c of list){
   const label=document.createElement('label'),input=document.createElement(c.type==='select'?'select':'input');
   if(c.options)for(const [id,name] of Object.entries(c.options))input.add(new Option(name,id));
   else{input.type=c.type;if(c.type==='range')Object.assign(input,{min:c.min,max:c.max,step:c.step})}
-  input.id=c.key;label.htmlFor=c.key;label.append(c.label,document.createElement('output'),input);$(group).append(label);
-  input.oninput=()=>{s[c.key]=c.type==='range'?input.valueAsNumber:input.value;sync(c.key);refresh()};sync(c.key);
+  input.id=c.key;label.htmlFor=c.key;
+  if(c.type==='range')label.append(c.label,document.createElement('output'),input);
+  else label.append(c.label,input);
+  $(group).append(label);
+  input.oninput=()=>{
+   s[c.key]=c.type==='range'?input.valueAsNumber:input.value;
+   if(c.key==='tip'&&s.palette!=='none'){s.palette='none';sync('palette')}
+   sync(c.key);
+   if(c.key==='density'){rebuild();draw();return}
+   if(c.key==='brush'){draw();return}
+   if(globalCover&&shapeKeys.has(c.key)){coverAll(true);refresh();return}
+   refresh();
+  };
+  sync(c.key);
+ }
+
+ const toolButtons=[$('turn'),$('grow'),$('erase')];
+ function updateCursor(b=0){
+  const rotating=(b&2)||(tool==='turn'&&(b&1));
+  canvas.style.cursor=rotating?'grabbing':tool==='turn'?'grab':'crosshair';
  }
  function choose(k){
-  tool=k;spin=false;
-  for(const el of $('tools').children)el.setAttribute('aria-pressed',el.id===tool);
-  canvas.style.cursor=tool==='turn'?'grab':'crosshair';
-  $('help').textContent=tool==='turn'?'Arrastra para girar. Congela la forma y explórala desde otro ángulo.':'Pinta sobre el cuerpo. Usa Girar para acceder al otro lado.';
+  tool=k;spin=false;hover=null;hoverXY=null;lastS=null;
+  for(const el of toolButtons)el.setAttribute('aria-pressed',el.id===tool);
+  updateCursor(0);
+  $('help').textContent=tool==='turn'
+   ?'Arrastra con clic izquierdo o derecho para girar. Rueda: tamaño del pincel.'
+   :'Clic izquierdo: '+(tool==='grow'?'pintar grama':'borrar grama')+'. Clic derecho sostenido: girar sin dejar el pincel. Rueda: tamaño.';
   refresh();
  }
- for(const el of $('tools').children)el.onclick=()=>choose(el.id);
+ for(const el of toolButtons)el.onclick=()=>choose(el.id);
+ $('cover').onclick=$('cover2').onclick=()=>coverAll(false);
  $('freeze').onclick=()=>{paused=!paused;refresh()};
  $('spin').onclick=()=>{spin=!spin;refresh()};
  $('center').onclick=()=>{spin=false;for(const a of 'XYZ'){s[a]=0;sync(a)}refresh()};
- $('clear').onclick=()=>{painted.fill(0);paintedCount=0;refresh()};
+ $('clear').onclick=()=>{clearAll();refresh()};
  $('reset').onclick=()=>{
-  s={...OrganicBody.defaults};t=beat=wind=0;paused=false;painted.fill(0);paintedCount=0;
-  all.forEach(c=>sync(c.key));choose('turn');
+  s={...OrganicBody.defaults};t=beat=wind=0;paused=false;clearAll();sites=null;
+  all.forEach(c=>sync(c.key));choose(isCoarse()?'turn':'grow');
  };
+
+ canvas.addEventListener('contextmenu',e=>e.preventDefault());
+ function handle(e){
+  const b=e.buttons;
+  updateCursor(b);
+  if((b&2)||(tool==='turn'&&(b&1))){
+   lastS=null;
+   if(!rot)rot={x:e.clientX,y:e.clientY,a:s.X,b:s.Y};
+   const speed=180/Math.max(1,Math.min(canvas.clientWidth,canvas.clientHeight));
+   s.Y=wrap(rot.b+(e.clientX-rot.x)*speed);
+   s.X=wrap(rot.a+(e.clientY-rot.y)*speed);
+   sync('X');sync('Y');mat=rotation();
+  }else rot=null;
+
+  if(tool!=='turn'){
+   if(!(b&1))lastS=null;
+   hoverXY=[e.clientX,e.clientY];
+   if((b&1)&&!(b&2))stroke(e);
+   else hover=pickAt(e.clientX,e.clientY);
+  }
+  draw();
+ }
+
  canvas.onpointerdown=e=>{
-  if(!e.isPrimary||e.button!==0)return;
-  canvas.setPointerCapture(e.pointerId);drag={x:e.clientX,y:e.clientY,a:s.X,b:s.Y};
-  cancelAnimationFrame(frame);if(tool!=='turn')paint(e);
+  if(!e.isPrimary||(e.button!==0&&e.button!==2))return;
+  lastPtr=e.pointerType||'mouse';
+  try{canvas.setPointerCapture(e.pointerId)}catch(_){}
+  drag=true;lastS=null;rot=null;
+  cancelAnimationFrame(frame);handle(e);
  };
  canvas.onpointermove=e=>{
-  if(!drag||!e.isPrimary)return;
-  if(tool!=='turn')return paint(e);
-  const speed=180/Math.min(canvas.clientWidth,canvas.clientHeight);
-  s.Y=wrap(drag.b+(e.clientX-drag.x)*speed);s.X=wrap(drag.a+(e.clientY-drag.y)*speed);
-  sync('X');sync('Y');draw();
+  if(!e.isPrimary)return;
+  lastPtr=e.pointerType||lastPtr;
+  if(drag)return handle(e);
+  if(tool!=='turn'&&e.pointerType==='mouse'){
+   hoverXY=[e.clientX,e.clientY];hover=pickAt(e.clientX,e.clientY);draw();
+  }
  };
- canvas.onlostpointercapture=()=>{drag=null;refresh()};
- document.addEventListener('visibilitychange',refresh);addEventListener('resize',refresh);
- paused=matchMedia('(prefers-reduced-motion: reduce)').matches;choose('turn');
+ canvas.onpointerup=e=>{
+  if(!e.isPrimary||e.buttons!==0)return;
+  try{if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId)}catch(_){}
+ };
+ canvas.onpointerleave=()=>{if(!drag&&(hover||hoverXY)){hover=null;hoverXY=null;draw()}};
+ canvas.onlostpointercapture=()=>{
+  drag=false;rot=null;lastS=null;updateCursor(0);
+  if(lastPtr!=='mouse'){hover=null;hoverXY=null}
+  refresh();
+ };
+ canvas.addEventListener('wheel',e=>{
+  e.preventDefault();
+  const c=all.find(c=>c.key==='brush');
+  const delta=Math.abs(e.deltaY)<40?-e.deltaY*.08:-Math.sign(e.deltaY)*2;
+  s.brush=Math.max(c.min,Math.min(c.max,s.brush+delta));
+  sync('brush');
+  if(tool!=='turn'){hoverXY=[e.clientX,e.clientY];hover=pickAt(e.clientX,e.clientY)}
+  draw();
+ },{passive:false});
+
+ document.addEventListener('visibilitychange',refresh);
+ addEventListener('resize',refresh);
+ paused=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ choose(isCoarse()?'turn':'grow');
 }
 try{init()}catch(e){$('help').textContent=e.message;console.error(e)}
 </script></html>
