@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orb Forge · Geometría</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#050a12;color:#edf6ff;font:15px system-ui;color-scheme:dark}
+main{max-width:1180px;margin:auto;display:grid;grid-template-columns:1fr 340px;align-items:center;min-height:100svh;padding:24px;gap:24px}
+section{text-align:center;min-width:0}header,footer,label{display:flex;justify-content:space-between;align-items:center}
+header{letter-spacing:.18em;font-size:12px;font-weight:700}header span,output{color:#70dfff}canvas{width:100%;height:min(70svh,65vw);touch-action:none;cursor:grab;display:block;background:radial-gradient(ellipse closest-side,#102c4b55,transparent)}
+canvas:active{cursor:grabbing}aside{background:#0c1522;border:1px solid #223246;padding:24px;border-radius:22px}
+h1{font-size:24px;letter-spacing:-.04em;margin:0 0 16px}label{font-size:14px;flex-wrap:wrap;margin-top:12px}
+select,button{background:#16263a;color:inherit;border:1px solid #30455d;border-radius:9px;padding:9px;font:inherit;cursor:pointer}
+select{width:100%;margin-top:5px}input{accent-color:#65defd;cursor:pointer}input[type=range]{width:100%;margin:5px 0 0;height:16px}
+input[type=color]{width:45px;height:26px;border:none;background:transparent}output,footer,p{font-size:13px;font-variant-numeric:tabular-nums}footer,p{color:#9cafc7}p{margin:8px 0}button:hover{border-color:#70dfff}
+@media(max-width:800px){main{display:block;padding:16px}canvas{height:min(90vw,47svh)}section{margin-bottom:16px}aside{padding:18px}footer{gap:10px;text-align:left}}
+</style>
+<main><section><header>◇ ORB FORGE <span>CUERPO / 01</span></header>
+<canvas aria-label="Cristal tridimensional. Arrastra para girar."></canvas>
+<footer><span id="info"></span><button id="pause">Pausar giro</button><button id="reset">Restablecer</button></footer>
+<p id="hint">Arrastra el cristal para explorar sus caras</p></section>
+<aside><h1>Geométrico</h1><div id="controls"></div></aside></main>
+<script id="geometry-engine">
+const GeometryBody=(()=>{
+const meshes={
+ tri:[['20',0],['80',1],['320',2]],
+ quad:[['6 · cubo',0],['12 · rombos',1]],
+ pent:[['12 · dodecaedro',0]],
+ hex:[['42 · 30 hexágonos + 12 pentágonos',1],['162 · 150 hexágonos + 12 pentágonos',2]],
+ mixed:[['14 · 8 hexágonos + 6 cuadrados',0]]
+};
+const range=(key,label,value,min,max,step,unit='')=>({key,label,value,min,max,step,unit,type:'range'});
+const controls=[
+ {key:'shape',label:'Polígono',type:'select',value:'tri',options:[['Triángulos','tri'],['Cuadriláteros','quad'],['Pentágonos','pent'],['Hexágonos · cierre pentagonal','hex'],['Mixto','mixed']]},
+ {key:'detail',label:'Caras',type:'select',value:1,dependsOn:'shape',optionsByValue:meshes},
+ range('round','Suavizado de aristas',18,0,100,1,'%'),
+ range('width','Grosor de aristas',1,0,4,.1,' px'),
+ {key:'edge',type:'color',label:'Color de aristas',value:'#60eaff'},
+ range('light','Luz de vértices',85,0,150,1,'%'),
+ range('alpha','Opacidad de caras',62,0,100,1,'%'),
+ ...['X','Y','Z'].map(a=>range(a,'Rotación '+a,({X:12,Y:20,Z:0})[a],-180,180,1,'°')),
+ range('speed','Giro automático',9,-45,45,1,'°/s')
+];
+const add=(a,b)=>a.map((x,i)=>x+b[i]),mul=(a,k)=>a.map(x=>x*k),sub=(a,b)=>add(a,mul(b,-1));
+const dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0),len=a=>Math.hypot(...a),unit=a=>mul(a,1/len(a));
+const cross=([a,b,c],[x,y,z])=>[b*z-c*y,c*x-a*z,a*y-b*x];
+// Convex hull for the small regular seeds. Sort each polygon counterclockwise.
+function order(p,f,n){
+ const x=unit(sub(p[f[0]],mul(n,dot(n,p[f[0]])))),y=cross(n,x);
+ const angle=i=>Math.atan2(dot(p[i],y),dot(p[i],x));
+ return f.sort((i,j)=>angle(i)-angle(j));
+}
+function hull(p){
+ const faces=new Map();
+ for(let i=0;i<p.length;i++)for(let j=i+1;j<p.length;j++)for(let k=j+1;k<p.length;k++){
+  let n=cross(sub(p[j],p[i]),sub(p[k],p[i]));
+  if(len(n)<1e-6)continue;
+  n=unit(n);if(dot(n,p[i])<0)n=mul(n,-1);
+  const ds=p.map(q=>dot(n,sub(q,p[i])));
+  if(ds.some(d=>d>1e-6))continue;
+  const f=ds.flatMap((d,l)=>Math.abs(d)<1e-6?[l]:[]);
+  faces.set(f.join(),order(p,f,n));
+ }
+ return [...faces.values()];
+}
+function mesh(shape,detail){
+ let p=[],f=[];
+ const phi=(1+Math.sqrt(5))/2;
+ for(const a of [-1,1])for(const b of [-1,1]){
+  if(shape==='quad'){for(const c of [-1,1])p.push([a,b,c]);continue}
+  for(const v of shape==='mixed'?[[0,a,2*b],[0,2*a,b]]:[[0,a,b*phi]])
+   for(let i=0;i<3;i++)p.push(v.slice(i).concat(v.slice(0,i)));
+ }
+ if(shape==='quad'&&detail)for(const s of [-2,2])p.push([s,0,0],[0,s,0],[0,0,s]);
+ f=hull(p);
+ if(shape==='tri'||shape==='hex'||shape==='pent'){
+  p=p.map(unit);
+  for(let l=0;l<detail;l++){
+   const cache=new Map();
+   function mid(i,j){
+    const key=Math.min(i,j)+','+Math.max(i,j);
+    if(!cache.has(key))cache.set(key,p.push(unit(add(p[i],p[j])))-1);
+    return cache.get(key);
+   }
+   f=f.flatMap(([a,b,c])=>{
+    const i=mid(a,b),j=mid(b,c),k=mid(c,a);
+    return [[a,i,k],[b,j,i],[c,k,j],[i,j,k]];
+   });
+  }
+  // Polar dual keeps all vertices of each pentagon or hexagon coplanar.
+  if(shape!=='tri'){
+   const rings=p.map(()=>[]);
+   const dual=f.map(([a,b,c],i)=>{
+    for(const v of [a,b,c])rings[v].push(i);
+    const n=cross(sub(p[b],p[a]),sub(p[c],p[a]));
+    return mul(n,1/dot(n,p[a]));
+   });
+   f=rings.map((ring,i)=>order(dual,ring,p[i]));p=dual;
+  }
+ }
+ const radius=Math.max(...p.map(len));p=p.map(v=>mul(v,1/radius));
+ const data=[];
+ for(const face of f){
+  const center=mul(face.map(i=>p[i]).reduce(add),1/face.length);
+  const normal=unit(cross(sub(p[face[1]],p[face[0]]),sub(p[face[2]],p[face[0]])));
+  for(let i=0;i<face.length;i++){
+   const a=p[face[i]],b=p[face[(i+1)%face.length]];
+   for(const q of [center,a,b])data.push(...q,...normal,...a,...b);
+  }
+ }
+ return {p,f,data:new Float32Array(data)};
+}
+const vertex=`
+attribute vec3 pos,norm,start,endPt;
+uniform vec3 angles;
+uniform vec2 scale;
+varying vec3 v,n,a,b;
+mat2 rot(float t){float c=cos(t),s=sin(t);return mat2(c,s,-s,c);}
+vec3 spin(vec3 p){
+ p.xz=rot(angles.y)*p.xz;p.yz=rot(angles.x)*p.yz;p.xy=rot(angles.z)*p.xy;return p;
+}
+void main(){
+ v=spin(pos);n=spin(norm);a=spin(start);b=spin(endPt);
+ float w=1.-.19*v.z;
+ gl_Position=vec4(v.xy*scale,-v.z*.45,w);
+}`;
+const fragment=`
+precision highp float;
+varying vec3 v,n,a,b;
+uniform vec3 edge;
+uniform float opacity,roundness,px,width,power;
+float gauss(float x){return exp(-x*x);}
+void main(){
+ bool front=gl_FrontFacing;
+ vec3 eye=normalize(vec3(0.,0.,5.263)-v);
+ vec3 ab=b-a;
+ float d=length(v-a-ab*clamp(dot(v-a,ab)/dot(ab,ab),0.,1.));
+ float endDist=min(length(v-a),length(v-b));
+ vec3 normal=normalize(mix(n,normalize(v),roundness*(.24+.76*gauss(d/.075))));
+ vec3 r=reflect(-eye,normal);
+ float fres=pow(1.-abs(clamp(dot(eye,normal),-1.,1.)),2.);
+ float beam=gauss((r.y+.45*r.x-.52)*8.)*smoothstep(.1,.85,-r.x);
+ float side=gauss((r.x-.78)*12.)*smoothstep(-.7,.6,r.y);
+ float spec=pow(max(0.,dot(r,normalize(vec3(-.58,.74,.36)))),18.);
+ float windowLight=smoothstep(.76,.94,dot(r,normalize(vec3(-.48,.78,.48))));
+ float panel=smoothstep(.89,.98,dot(r,normalize(vec3(.83,.3,-.32))));
+ float shade=.5+.5*sin(12.*r.x+6.*r.y+2.*r.z);
+ vec3 col=vec3(.008,.044,.126)+vec3(.03,.25,.48)*(fres*1.8+shade*.43);
+ col+=vec3(.75,.95,1.)*(beam*.65+side*.46+spec*.92);
+ col+=vec3(.76,.93,1.)*(1.48*windowLight+.85*panel);
+ col+=vec3(.06,.26,.43)*pow(shade,3.);
+ col+=vec3(.12,.09,.35)*gauss((r.y+.63)*6.);
+ float line=width>0.?1.-smoothstep(max(0.,width*.5-.55),width*.5+.7,d/px):0.;
+ float glow=gauss(d/.026)*.21*min(width,1.);
+ float star=power*(gauss(endDist/.016)*2.2+gauss(endDist/.066)*.49);
+ vec3 net=edge*(line*.79+glow+star)+vec3(.72,.92,1.)*star*.48;
+ float alpha=opacity*(.75+.25*fres);
+ vec3 source=col*opacity+net;
+ if(!front){source*=vec3(.43,.72,.95)*.74;alpha*=.65;}
+ gl_FragColor=vec4(source,alpha);
+}`;
+function create(canvas){
+ const gl=canvas.getContext('webgl',{alpha:true,antialias:true,premultipliedAlpha:true});
+ if(!gl)throw Error('Activa WebGL en tu navegador.');
+ const program=gl.createProgram();
+ for(const [type,src] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]){
+  const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);
+  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));
+  gl.attachShader(program,s);gl.deleteShader(s);
+ }
+ gl.linkProgram(program);
+ if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+ gl.useProgram(program);
+ const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+ ['pos','norm','start','endPt'].forEach((key,i)=>{
+  const loc=gl.getAttribLocation(program,key);gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc,3,gl.FLOAT,false,48,i*12);
+ });
+ const u=Object.fromEntries('angles scale edge opacity roundness px width power'.split(' ').map(k=>[k,gl.getUniformLocation(program,k)]));
+ gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.enable(gl.CULL_FACE);gl.disable(gl.DEPTH_TEST);
+ let key,count,size;
+ function draw(s,offset=0){
+  if(key!==s.shape+s.detail){
+   const {data,f}=mesh(s.shape,s.detail);
+   count=data.length/12;size=f.length;key=s.shape+s.detail;
+   gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+  }
+  const w=canvas.clientWidth,h=canvas.clientHeight,dpr=Math.min(2,devicePixelRatio,Math.sqrt(1400000/Math.max(1,w*h)));
+  const W=Math.max(1,Math.round(w*dpr)),H=Math.max(1,Math.round(h*dpr));
+  if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H}
+  gl.viewport(0,0,W,H);gl.clear(gl.COLOR_BUFFER_BIT);
+  const diameter=.81*Math.min(W,H);
+  gl.uniform2f(u.scale,diameter/W,diameter/H);
+  gl.uniform3fv(u.angles,[s.X,s.Y+offset,s.Z].map(x=>x*Math.PI/180));
+  gl.uniform3fv(u.edge,s.edge.slice(1).match(/../g).map(x=>(parseInt(x,16)/255)**1.8));
+  gl.uniform1f(u.px,2*dpr/diameter);gl.uniform1f(u.width,s.width);
+  gl.uniform1f(u.power,s.light/100);gl.uniform1f(u.opacity,s.alpha/100);
+  gl.uniform1f(u.roundness,s.round/100);
+  for(const face of [gl.FRONT,gl.BACK]){gl.cullFace(face);gl.drawArrays(gl.TRIANGLES,0,count)}
+  return size;
+ }
+ return {draw,destroy(){gl.deleteProgram(program);gl.deleteBuffer(buf)}};
+}
+return {controls,mesh,create};
+})();
+</script>
+<script>
+const canvas=document.querySelector('canvas'),get=id=>document.getElementById(id);
+const defaults=Object.fromEntries(GeometryBody.controls.map(c=>[c.key,c.value]));
+let s={...defaults},offset=0,drag=null,last,frame,paused=matchMedia('(prefers-reduced-motion: reduce)').matches,renderer;
+function render(){
+ cancelAnimationFrame(frame);
+ const count=renderer.draw(s,offset);
+ get('info').textContent=count+' caras · '+(s.speed&&!paused?'En giro':'En pausa');
+ get('pause').textContent=paused?'Reanudar':'Pausar giro';
+ if(!paused&&s.speed&&!drag&&!document.hidden)frame=requestAnimationFrame(tick);
+}
+function tick(t){
+ offset=(offset+Math.min(60,t-(last??t))*s.speed/1000)%360;last=t;render();
+}
+function panel(){
+ const box=get('controls');box.replaceChildren();
+ for(const c of GeometryBody.controls){
+  const label=document.createElement('label'),out=document.createElement('output');
+  const input=document.createElement(c.type==='select'?'select':'input');
+  label.htmlFor=c.key;label.append(c.label,out,input);box.append(label);input.id=c.key;
+  if(c.type==='select'){
+   for(const [title,val] of c.options||c.optionsByValue[s[c.dependsOn]])input.add(new Option(title,val));
+  }else{
+   input.type=c.type;
+   if(c.type==='range')Object.assign(input,{min:c.min,max:c.max,step:c.step});
+  }
+  input.value=s[c.key];
+  if(c.unit)out.value=input.value+c.unit;
+  input.oninput=()=>{
+   s[c.key]=typeof c.value==='number'?Number(input.value):input.value;
+   if(c.unit)out.value=input.value+c.unit;
+   if(c.key==='shape'){
+    const opts=GeometryBody.controls.find(x=>x.key==='detail').optionsByValue[s.shape];
+    s.detail=s.shape==='tri'?1:opts[0][1];panel();get('shape').focus();
+   }
+   render();
+  };
+ }
+}
+get('pause').onclick=()=>{paused=!paused;last=undefined;render()};
+get('reset').onclick=()=>{s={...defaults};offset=0;paused=matchMedia('(prefers-reduced-motion: reduce)').matches;panel();render()};
+canvas.onpointerdown=e=>{
+ if(!e.isPrimary)return;
+ canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,s.X,s.Y];render();
+};
+canvas.onpointermove=e=>{
+ if(!drag||!e.isPrimary)return;
+ const wrap=x=>Math.round(((x+180)%360+360)%360-180);
+ const k=180/Math.min(canvas.clientWidth,canvas.clientHeight);
+ s.X=wrap(drag[2]+(e.clientY-drag[1])*k);s.Y=wrap(drag[3]-(e.clientX-drag[0])*k);
+ for(const a of ['X','Y']){get(a).value=s[a];get(a).previousSibling.value=s[a]+'°'}
+ render();
+};
+canvas.onlostpointercapture=()=>{drag=null;last=undefined;render()};
+try{
+ renderer=GeometryBody.create(canvas);panel();render();
+ addEventListener('resize',render);document.addEventListener('visibilitychange',render);
+}catch(e){get('hint').textContent=e.message}
+</script>
+</html>
